@@ -5,7 +5,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { env } from './config/env.js';
 import { backendClient } from './services/backendClient.js';
-import { registerTools } from './tools/index.js';
+import { getRegisteredToolNames, registerTools } from './tools/index.js';
 
 const app = express();
 app.use(express.json());
@@ -32,6 +32,7 @@ app.get('/health', async (_req: Request, res: Response) => {
     backendApiUrl: backendClient.baseUrl,
     backendReachable: backendStatus.reachable,
     backendHealth: backendStatus.data ?? null,
+    registeredTools: getRegisteredToolNames(),
     activeSessions: transports.size,
     timestamp: new Date().toISOString(),
   });

@@ -4,7 +4,7 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 5000,
+  timeout: 8000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -13,6 +13,16 @@ const apiClient = axios.create({
 export async function fetchBackendHealth() {
   const response = await apiClient.get('/health');
   return response.data;
+}
+
+export async function fetchDashboardStats() {
+  const response = await apiClient.get('/dashboard/stats');
+  return response.data.data;
+}
+
+export async function fetchDoctors() {
+  const response = await apiClient.get('/doctors');
+  return response.data.data;
 }
 
 export default apiClient;

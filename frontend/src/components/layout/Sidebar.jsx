@@ -1,5 +1,18 @@
 import { NavLink } from 'react-router-dom';
 import BrandLogo from '../common/BrandLogo.jsx';
+import {
+  HomeIcon,
+  DoctorsIcon,
+  MedicinesIcon,
+  FeedProductsIcon,
+} from '../common/Icons.jsx';
+
+const NAV_ITEMS = [
+  { to: '/', label: 'Home', icon: HomeIcon, end: true },
+  { to: '/doctors', label: 'Doctors', icon: DoctorsIcon, end: false },
+  { to: '/medicines', label: 'Medicines', icon: MedicinesIcon, end: false },
+  { to: '/feed-products', label: 'Feed & Products', icon: FeedProductsIcon, end: false },
+];
 
 export default function Sidebar({ isOpen, onClose }) {
   return (
@@ -23,20 +36,25 @@ export default function Sidebar({ isOpen, onClose }) {
         </div>
 
         <nav className="sidebar-nav">
-          <div className="sidebar-section-label">Platform</div>
-          <NavLink
-            to="/"
-            end
-            className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
-            onClick={onClose}
-          >
-            <span>Overview</span>
-            <span className="sidebar-tag">Phase 1</span>
-          </NavLink>
+          <div className="sidebar-section-label">Navigation</div>
+          {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={end}
+              className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+              onClick={onClose}
+            >
+              <span className="sidebar-link-content">
+                <Icon size={18} />
+                <span>{label}</span>
+              </span>
+            </NavLink>
+          ))}
         </nav>
 
         <div className="sidebar-footer">
-          Milk Dairy Foundation
+          Milk Dairy Management
         </div>
       </aside>
     </>

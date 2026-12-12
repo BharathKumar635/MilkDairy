@@ -11,6 +11,19 @@ export interface BackendHealthResponse {
   timestamp?: string;
 }
 
+export interface DashboardStats {
+  registeredFarmers: number;
+  totalDoctors: number;
+  animalsTreated: number;
+  registeredVillages: number;
+}
+
+export interface DashboardStatsResponse {
+  status: string;
+  data: DashboardStats;
+  timestamp?: string;
+}
+
 export class BackendClient {
   private readonly http: AxiosInstance;
   public readonly baseUrl: string;
@@ -40,6 +53,11 @@ export class BackendClient {
         error: message,
       };
     }
+  }
+
+  async getDashboardStats(): Promise<DashboardStats> {
+    const response = await this.http.get<DashboardStatsResponse>('/dashboard/stats');
+    return response.data.data;
   }
 
   getHttpClient(): AxiosInstance {

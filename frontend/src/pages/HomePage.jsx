@@ -1,122 +1,118 @@
 import { useEffect, useState } from 'react';
-import Card from '../components/common/Card.jsx';
-import StatusBadge from '../components/common/StatusBadge.jsx';
-import BrandLogo from '../components/common/BrandLogo.jsx';
-import { fetchBackendHealth } from '../services/api.js';
+import {
+  FarmersIcon,
+  DoctorsIcon,
+  AnimalsTreatedIcon,
+  VillagesIcon,
+} from '../components/common/Icons.jsx';
+import { fetchDashboardStats } from '../services/api.js';
+
+const STAT_CARDS = [
+  {
+    key: 'registeredFarmers',
+    label: 'Registered Farmers',
+    caption: 'Unique farmer accounts registered',
+    icon: FarmersIcon,
+  },
+  {
+    key: 'totalDoctors',
+    label: 'Total Doctors',
+    caption: 'Veterinary doctors with the organization',
+    icon: DoctorsIcon,
+  },
+  {
+    key: 'animalsTreated',
+    label: 'Animals Treated',
+    caption: 'Unique cows & buffaloes treated',
+    icon: AnimalsTreatedIcon,
+  },
+  {
+    key: 'registeredVillages',
+    label: 'Registered Villages',
+    caption: 'Unique villages served',
+    icon: VillagesIcon,
+  },
+];
 
 export default function HomePage() {
-  const [healthState, setHealthState] = useState({
-    loading: true,
-    data: null,
-    error: null,
+  const [stats, setStats] = useState({
+    registeredFarmers: 0,
+    totalDoctors: 0,
+    animalsTreated: 0,
+    registeredVillages: 0,
   });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-  const loadHealth = async () => {
-    setHealthState({ loading: true, data: null, error: null });
+  const loadStats = async () => {
+    setLoading(true);
+    setError(null);
     try {
-      const data = await fetchBackendHealth();
-      setHealthState({ loading: false, data, error: null });
-    } catch (err) {
-      setHealthState({
-        loading: false,
-        data: null,
-        error: err.message || 'Backend unreachable',
+      const data = await fetchDashboardStats();
+      setStats({
+        registeredFarmers: data?.registeredFarmers ?? 0,
+        totalDoctors: data?.totalDoctors ?? 0,
+        animalsTreated: data?.animalsTreated ?? 0,
+        registeredVillages: data?.registeredVillages ?? 0,
       });
+    } catch (err) {
+      const message =
+        err.response?.data?.message ||
+        err.message ||
+        'Unable to load dashboard statistics.';
+      setError(message);
+    } finally {
+      setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadHealth();
+    loadStats();
   }, []);
-
-  const getDbBadge = () => {
-    if (healthState.loading) {
-      return <StatusBadge tone="neutral" label="Checking..." />;
-    }
-    if (healthState.error || !healthState.data) {
-      return <StatusBadge tone="error" label="API Offline" />;
-    }
-    const dbStatus = healthState.data.database?.status;
-    if (dbStatus === 'connected') {
-      return <StatusBadge tone="success" label="Connected" />;
-    }
-    if (dbStatus === 'not_configured') {
-      return <StatusBadge tone="warning" label="Credentials Needed" />;
-    }
-    return <StatusBadge tone="warning" label={dbStatus || 'Disconnected'} />;
-  };
 
   return (
     <div>
-      <div className="page-header">
-        <h2 className="page-heading">Milk Dairy Platform</h2>
-        <p className="page-subheading">
-          Phase 1 project foundation for frontend, backend REST API, MongoDB schemas, and MCP server.
-        </p>
+      <div className="page-header page-header-row">
+        <div>
+          <h2 className="page-heading">Organization Overview</h2>
+          <p className="page-subheading">
+            Live dairy organization metrics from MongoDB.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={loadStats}
+          disabled={loading}
+        >
+          {loading ? 'Refreshing...' : 'Refresh'}
+        </button>
       </div>
 
-      <div className="grid-cards">
-        <Card
-          title="Brand & Design System"
-          badge={<StatusBadge tone="success" label="Ready" />}
-        >
-          <div style={{ marginBottom: '14px' }}>
-            <BrandLogo variant="dark" size={44} showSubtitle />
-          </div>
-          <p className="card-description">
-            Sidebar-based responsive layout built with React, Vite, React Router, and Axios.
-          </p>
-        </Card>
+      {error && (
+        <div className="alert-banner alert-banner--error" role="alert">
+          <span>Could not load live statistics: {error}</span>
+          <button type="button" className="btn btn-secondary" onClick={loadStats}>
+            Retry
+          </button>
+        </div>
+      )}
 
-        <Card title="Backend & Database" badge={getDbBadge()}>
-          <ul className="kv-list">
-            <li className="kv-item">
-              <span className="kv-label">API Status</span>
-              <span className="kv-value">
-                {healthState.loading
-                  ? 'Checking...'
-                  : healthState.error
-                  ? 'Offline'
-                  : healthState.data?.status || 'ok'}
+      <div className="stats-grid">
+        {STAT_CARDS.map(({ key, label, caption, icon: Icon }) => (
+          <article key={key} className="stat-card">
+            <div className="stat-card-top">
+              <span className="stat-label">{label}</span>
+              <span className="stat-icon-box">
+                <Icon size={22} />
               </span>
-            </li>
-            <li className="kv-item">
-              <span className="kv-label">Database</span>
-              <span className="kv-value">
-                {healthState.data?.database?.name || 'milk_dairy'}
-              </span>
-            </li>
-            <li className="kv-item">
-              <span className="kv-label">Collections</span>
-              <span className="kv-value">6 Mongoose Models</span>
-            </li>
-          </ul>
-          <div style={{ marginTop: '14px' }}>
-            <button type="button" className="btn btn-secondary" onClick={loadHealth}>
-              Refresh Health Check
-            </button>
-          </div>
-        </Card>
-
-        <Card
-          title="Architecture Layers"
-          badge={<StatusBadge tone="neutral" label="Phase 1" />}
-        >
-          <ul className="kv-list">
-            <li className="kv-item">
-              <span className="kv-label">Frontend</span>
-              <span className="kv-value">React + Vite (JS)</span>
-            </li>
-            <li className="kv-item">
-              <span className="kv-label">Backend</span>
-              <span className="kv-value">Express + Mongoose</span>
-            </li>
-            <li className="kv-item">
-              <span className="kv-label">MCP Server</span>
-              <span className="kv-value">TypeScript Streamable HTTP</span>
-            </li>
-          </ul>
-        </Card>
+            </div>
+            <p className="stat-value">
+              {loading ? '—' : stats[key]}
+            </p>
+            <p className="stat-caption">{caption}</p>
+          </article>
+        ))}
       </div>
     </div>
   );
