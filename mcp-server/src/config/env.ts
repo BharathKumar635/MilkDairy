@@ -13,6 +13,9 @@ function resolvePort(): number {
   if (process.env.MCP_PORT) {
     return Number(process.env.MCP_PORT);
   }
+  if (process.env.PORT) {
+    return Number(process.env.PORT);
+  }
   if (process.env.MCP_SERVER_URL) {
     try {
       const parsed = new URL(process.env.MCP_SERVER_URL);
@@ -29,5 +32,5 @@ function resolvePort(): number {
 export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: resolvePort(),
-  backendApiUrl: process.env.BACKEND_API_URL || `http://localhost:${process.env.PORT || 5000}/api`,
+  backendApiUrl: process.env.BACKEND_API_URL || 'http://localhost:5000/api',
 };

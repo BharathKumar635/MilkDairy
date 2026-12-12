@@ -125,10 +125,10 @@ app.delete('/mcp', async (req: Request, res: Response) => {
   }
 });
 
-const server = app.listen(env.port, () => {
-  console.log(`[MCP] Milk Dairy MCP server listening on http://localhost:${env.port}`);
-  console.log(`[MCP] Streamable HTTP endpoint: http://localhost:${env.port}/mcp`);
-  console.log(`[MCP] Health check endpoint: http://localhost:${env.port}/health`);
+const server = app.listen(env.port, '0.0.0.0', () => {
+  console.log(`[MCP] Milk Dairy MCP server listening on http://0.0.0.0:${env.port}`);
+  console.log(`[MCP] Streamable HTTP endpoint: http://0.0.0.0:${env.port}/mcp`);
+  console.log(`[MCP] Health check endpoint: http://0.0.0.0:${env.port}/health`);
 });
 
 const shutdown = (signal: string) => {

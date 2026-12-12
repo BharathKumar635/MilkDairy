@@ -6,8 +6,8 @@ import './models/index.js';
 async function startServer() {
   await connectDatabase();
 
-  const server = app.listen(env.port, () => {
-    console.log(`[Server] Milk Dairy backend running on http://localhost:${env.port}`);
+  const server = app.listen(env.port, '0.0.0.0', () => {
+    console.log(`[Server] Milk Dairy backend running on http://0.0.0.0:${env.port}`);
   });
 
   const shutdown = (signal) => {

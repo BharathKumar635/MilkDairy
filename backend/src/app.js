@@ -7,9 +7,14 @@ import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
 
+const allowedOrigins = env.corsOrigin
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 app.use(
   cors({
-    origin: env.corsOrigin,
+    origin: allowedOrigins.length <= 1 ? allowedOrigins[0] || '*' : allowedOrigins,
     credentials: true,
   })
 );
