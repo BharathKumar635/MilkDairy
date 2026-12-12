@@ -25,7 +25,7 @@ MilkDairy/
 │       ├── config/            # Environment and MongoDB connection setup
 │       ├── controllers/       # Route controllers (health check)
 │       ├── middleware/        # Centralized error handling & 404 middleware
-│       ├── models/            # Mongoose schemas for milk_dairy database
+│       ├── models/            # Mongoose schemas for milkdiary database
 │       ├── routes/            # Express API routers
 │       └── utils/             # Backend ID generator
 ├── mcp-server/                # Independent TypeScript MCP server
@@ -38,7 +38,7 @@ MilkDairy/
 └── README.md
 ```
 
-## MongoDB Database (`milk_dairy`)
+## MongoDB Database (`milkdiary`)
 
 Mongoose models and collections configured in `backend/src/models/`:
 
@@ -55,7 +55,8 @@ Mongoose models and collections configured in `backend/src/models/`:
 
 Copy `.env.example` to `.env` at the repository root (or inside individual service folders) and supply real values. **Never commit `.env` or database credentials.**
 
-- `MONGODB_URI` — MongoDB Atlas connection string (the `milk_dairy` database name is enforced in Mongoose config)
+- `MONGODB_URI` — MongoDB Atlas connection string (defaults to the `milkdiary` database in Mongoose config)
+- `MONGODB_DB_NAME` — Optional MongoDB database name override (default: `milkdiary`)
 - `PORT` — Express backend port (default: `5000`)
 - `MCP_SERVER_URL` — Streamable HTTP URL for the MCP server (default: `http://localhost:4000/mcp`)
 - `MCP_PORT` — Optional explicit port for the MCP server (default: `4000`)

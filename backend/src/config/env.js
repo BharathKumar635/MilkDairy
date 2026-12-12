@@ -13,7 +13,7 @@ const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: Number(process.env.PORT) || 5000,
   mongodbUri: process.env.MONGODB_URI || '',
-  dbName: 'milk_dairy',
+  dbName: process.env.MONGODB_DB_NAME || 'milkdiary',
   mcpServerUrl: process.env.MCP_SERVER_URL || 'http://localhost:4000/mcp',
   corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:5173',
 };
