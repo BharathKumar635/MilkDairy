@@ -41,7 +41,13 @@ function createMockRes() {
 }
 
 function mockConnectedDb(t) {
-  t.mock.getter(mongoose.connection, 'readyState', () => 1);
+  Object.defineProperty(mongoose.connection, 'readyState', {
+    get: () => 1,
+    configurable: true,
+  });
+  t.after(() => {
+    delete mongoose.connection.readyState;
+  });
 }
 
 test('generateFiveDigitId returns 5-digit strings and generateUniqueOrderNumber formats ORD-XXXXX', async (t) => {
