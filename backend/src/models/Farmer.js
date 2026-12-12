@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { generateEntityId } from '../utils/idGenerator.js';
+import { generateFiveDigitId } from '../utils/idGenerator.js';
 
 const farmerSchema = new mongoose.Schema(
   {
@@ -9,7 +9,7 @@ const farmerSchema = new mongoose.Schema(
       unique: true,
       immutable: true,
       trim: true,
-      default: () => generateEntityId('FRM'),
+      default: () => generateFiveDigitId(),
     },
     farmerName: {
       type: String,
@@ -28,13 +28,14 @@ const farmerSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Village is required'],
       trim: true,
+      minlength: [2, 'Village name must be at least 2 characters'],
       maxlength: [120, 'Village cannot exceed 120 characters'],
     },
     address: {
       type: String,
-      required: [true, 'Address is required'],
       trim: true,
       maxlength: [300, 'Address cannot exceed 300 characters'],
+      default: '',
     },
     registrationDate: {
       type: Date,

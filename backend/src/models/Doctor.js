@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { generateEntityId } from '../utils/idGenerator.js';
+import { generateFiveDigitId } from '../utils/idGenerator.js';
 
 const doctorSchema = new mongoose.Schema(
   {
@@ -9,7 +9,7 @@ const doctorSchema = new mongoose.Schema(
       unique: true,
       immutable: true,
       trim: true,
-      default: () => generateEntityId('DOC'),
+      default: () => generateFiveDigitId(),
     },
     doctorName: {
       type: String,
@@ -26,9 +26,9 @@ const doctorSchema = new mongoose.Schema(
     },
     professionalDetails: {
       type: String,
-      required: [true, 'Professional details are required'],
       trim: true,
       maxlength: [500, 'Professional details cannot exceed 500 characters'],
+      default: '',
     },
     registrationDate: {
       type: Date,

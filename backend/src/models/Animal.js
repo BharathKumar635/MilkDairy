@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { generateEntityId } from '../utils/idGenerator.js';
+import { generateFiveDigitId } from '../utils/idGenerator.js';
 
 const animalSchema = new mongoose.Schema(
   {
@@ -9,11 +9,11 @@ const animalSchema = new mongoose.Schema(
       unique: true,
       immutable: true,
       trim: true,
-      default: () => generateEntityId('ANM'),
+      default: () => generateFiveDigitId(),
     },
     animalType: {
       type: String,
-      required: [true, 'Animal type is required'],
+      default: 'Cow',
       enum: {
         values: ['Cow', 'Buffalo'],
         message: 'Animal type must be Cow or Buffalo',
@@ -27,19 +27,17 @@ const animalSchema = new mongoose.Schema(
     },
     breed: {
       type: String,
-      required: [true, 'Breed is required'],
       trim: true,
       maxlength: [100, 'Breed cannot exceed 100 characters'],
+      default: '',
     },
     age: {
       type: Number,
-      required: [true, 'Age is required'],
       min: [0, 'Age cannot be negative'],
       max: [50, 'Age cannot exceed 50 years'],
     },
     gender: {
       type: String,
-      required: [true, 'Gender is required'],
       enum: {
         values: ['Female', 'Male'],
         message: 'Gender must be Female or Male',
@@ -48,13 +46,25 @@ const animalSchema = new mongoose.Schema(
     farmerId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Farmer',
-      required: [true, 'Farmer reference is required'],
+    },
+    farmerName: {
+      type: String,
+      required: [true, 'Farmer name is required'],
+      trim: true,
+      minlength: [2, 'Farmer name must be at least 2 characters'],
+      maxlength: [120, 'Farmer name cannot exceed 120 characters'],
+    },
+    mobileNumber: {
+      type: String,
+      required: [true, 'Mobile number is required'],
+      trim: true,
+      match: [/^[0-9+\-\s()]{7,20}$/, 'Invalid mobile number format'],
     },
     village: {
       type: String,
-      required: [true, 'Village is required'],
       trim: true,
       maxlength: [120, 'Village cannot exceed 120 characters'],
+      default: '',
     },
     registrationDate: {
       type: Date,
@@ -68,6 +78,8 @@ const animalSchema = new mongoose.Schema(
 );
 
 animalSchema.index({ farmerId: 1, animalType: 1 });
+animalSchema.index({ farmerName: 1 });
+animalSchema.index({ mobileNumber: 1 });
 animalSchema.index({ village: 1 });
 
 const Animal = mongoose.model('Animal', animalSchema, 'animals');

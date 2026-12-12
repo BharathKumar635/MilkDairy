@@ -1,6 +1,9 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { BackendClient } from '../services/backendClient.js';
 import { dashboardTools } from './dashboardTools.js';
+import { doctorTools } from './doctorTools.js';
+import { farmerTools } from './farmerTools.js';
+import { animalTools } from './animalTools.js';
 
 export interface ToolModule {
   name: string;
@@ -8,7 +11,12 @@ export interface ToolModule {
   register: (server: McpServer, client: BackendClient) => void;
 }
 
-const toolModules: ToolModule[] = [dashboardTools];
+const toolModules: ToolModule[] = [
+  dashboardTools,
+  doctorTools,
+  farmerTools,
+  animalTools,
+];
 
 export function getRegisteredToolNames(): string[] {
   return toolModules.flatMap((mod) => mod.tools);

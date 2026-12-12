@@ -25,4 +25,14 @@ export async function fetchDoctors() {
   return response.data.data;
 }
 
+export async function updateDoctor(doctorId, payload) {
+  const response = await apiClient.put(`/doctors/${encodeURIComponent(doctorId)}`, payload);
+  return response.data;
+}
+
+export async function deleteDoctor(doctorId) {
+  const response = await apiClient.delete(`/doctors/${encodeURIComponent(doctorId)}`);
+  return response.data;
+}
+
 export default apiClient;
