@@ -34,3 +34,7 @@ Thumbs.db
 !.vscode/extensions.json
 .idea/
 coverage/
+
+# Uploaded media files (keep directory placeholder)
+backend/uploads/*
+!backend/uploads/.gitkeep

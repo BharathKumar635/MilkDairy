@@ -5,7 +5,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { BackendClient } from '../src/services/backendClient.js';
 import { getRegisteredToolNames, registerTools } from '../src/tools/index.js';
 
-test('getRegisteredToolNames includes dashboard, doctor, farmer, and animal tools', () => {
+test('getRegisteredToolNames includes all dashboard, approval-submission, and existing tools', () => {
   const toolNames = getRegisteredToolNames();
   const expected = [
     'get_dashboard_stats',
@@ -19,6 +19,8 @@ test('getRegisteredToolNames includes dashboard, doctor, farmer, and animal tool
     'create_animal',
     'update_animal',
     'delete_animal',
+    'create_medicine',
+    'create_feed_product',
   ];
 
   for (const name of expected) {
@@ -26,45 +28,54 @@ test('getRegisteredToolNames includes dashboard, doctor, farmer, and animal tool
   }
 });
 
-test('BackendClient CRUD methods call backend endpoints cleanly', async () => {
-  const requests: Array<{ method?: string; url?: string }> = [];
+test('BackendClient submits pending updates to /api/updates and reads dashboard stats', async () => {
+  const requests: Array<{ method?: string; url?: string; body?: string }> = [];
 
   const server = http.createServer((req, res) => {
-    requests.push({ method: req.method, url: req.url });
-    res.writeHead(200, { 'Content-Type': 'application/json' });
+    let rawBody = '';
+    req.on('data', (chunk) => {
+      rawBody += chunk;
+    });
+    req.on('end', () => {
+      requests.push({ method: req.method, url: req.url, body: rawBody });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
 
-    if (req.url === '/api/dashboard/stats') {
-      res.end(
-        JSON.stringify({
-          status: 'ok',
-          data: {
-            registeredFarmers: 1,
-            totalDoctors: 1,
-            animalsTreated: 0,
-            registeredVillages: 1,
-          },
-        })
-      );
-      return;
-    }
+      if (req.url === '/api/dashboard/stats') {
+        res.end(
+          JSON.stringify({
+            status: 'ok',
+            data: {
+              registeredFarmers: 1,
+              totalDoctors: 1,
+              animalsTreated: 0,
+              registeredVillages: 1,
+              totalAnimals: 2,
+            },
+          })
+        );
+        return;
+      }
 
-    if (req.url?.startsWith('/api/farmers')) {
-      res.end(
-        JSON.stringify({
-          status: 'ok',
-          count: 1,
-          data: req.method === 'GET' ? [{ farmerId: '23456', village: 'Ramapuram' }] : { farmerId: '23456' },
-        })
-      );
-      return;
-    }
+      if (req.url === '/api/updates') {
+        const parsed = JSON.parse(rawBody || '{}');
+        res.end(
+          JSON.stringify({
+            status: 'ok',
+            data: {
+              updateId: 'UPD-1234',
+              category: parsed.category,
+              generatedId: '12345',
+              payload: parsed.payload,
+              status: 'pending',
+              source: 'mcp',
+            },
+          })
+        );
+        return;
+      }
 
-    res.end(
-      JSON.stringify({
-        status: 'ok',
-        data: { id: '12345' },
-      })
-    );
+      res.end(JSON.stringify({ status: 'ok', count: 0, data: [] }));
+    });
   });
 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
@@ -75,34 +86,51 @@ test('BackendClient CRUD methods call backend endpoints cleanly', async () => {
     const client = new BackendClient(`http://127.0.0.1:${address.port}/api`);
 
     const stats = await client.getDashboardStats();
-    assert.equal(stats.registeredFarmers, 1);
+    assert.equal(stats.totalAnimals, 2);
 
-    await client.createDoctor({ doctorName: 'Ravi Kumar', phoneNumber: '9876543210' });
-    await client.updateDoctor('12345', { phoneNumber: '9999999999' });
-    await client.deleteDoctor('12345');
+    const pendingDoc = await client.createPendingUpdate('doctor', {
+      doctorName: 'Ravi Kumar',
+      phoneNumber: '9876543210',
+    });
+    assert.equal(pendingDoc.data.status, 'pending');
+    assert.equal(pendingDoc.data.category, 'doctor');
 
-    await client.createFarmer({ farmerName: 'Suresh', phoneNumber: '9876543210', village: 'Ramapuram' });
-    const farmers = await client.listFarmers('Ramapuram');
-    assert.equal(farmers.count, 1);
-    await client.updateFarmer('23456', { village: 'Lakshmipuram' });
-    await client.deleteFarmer('23456');
+    const pendingMed = await client.createPendingUpdate('medicine', {
+      medicineName: 'CalciVet',
+      brandName: 'VetCare',
+      expiryDate: '2027-12-31',
+      cost: 150,
+    });
+    assert.equal(pendingMed.data.category, 'medicine');
 
-    await client.createAnimal({ farmerName: 'Suresh', mobileNumber: '9876543210' });
-    await client.updateAnimal('34567', { mobileNumber: '9999999999' });
-    await client.deleteAnimal('34567');
+    const pendingFeed = await client.createPendingUpdate('feed_product', {
+      productName: 'DairyGold',
+      productBrand: 'AgroFeed',
+      numberOfCages: 5,
+      price: 900,
+    });
+    assert.equal(pendingFeed.data.category, 'feed_product');
 
-    assert.ok(requests.some((r) => r.method === 'GET' && r.url === '/api/farmers?village=Ramapuram'));
-    assert.ok(requests.some((r) => r.method === 'POST' && r.url === '/api/doctors'));
-    assert.ok(requests.some((r) => r.method === 'POST' && r.url === '/api/animals'));
+    assert.equal(
+      requests.filter((r) => r.method === 'POST' && r.url === '/api/updates').length,
+      3
+    );
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
 
-test('registerTools registers all modules onto McpServer', () => {
+test('registerTools registers all 6 modules onto McpServer', () => {
   const mcpServer = new McpServer({ name: 'test-mcp', version: '1.0.0' });
   const client = new BackendClient('http://127.0.0.1:59999/api');
   const modules = registerTools(mcpServer, client);
 
-  assert.deepEqual(modules, ['dashboard', 'doctors', 'farmers', 'animals']);
+  assert.deepEqual(modules, [
+    'dashboard',
+    'doctors',
+    'farmers',
+    'animals',
+    'medicines',
+    'feed_products',
+  ]);
 });

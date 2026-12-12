@@ -11,9 +11,9 @@ export const farmerTools: ToolModule = {
     server.registerTool(
       'create_farmer',
       {
-        title: 'Create Farmer',
+        title: 'Submit Pending Farmer',
         description:
-          'Create a new Milk Dairy farmer with farmerName, phoneNumber, and village. Automatically generates a unique 5-digit farmerId in MongoDB.',
+          'Submit a new farmer record to the Updates queue for owner approval with farmerName, phoneNumber, and village. Automatically assigns a unique 5-digit Farmer ID. Does not become permanent until approved by the owner.',
         inputSchema: {
           farmerName: z.string().trim().min(2, 'Farmer name must be at least 2 characters'),
           phoneNumber: z.string().trim().min(7, 'Valid phone number is required'),
@@ -23,7 +23,7 @@ export const farmerTools: ToolModule = {
       },
       async ({ farmerName, phoneNumber, village, address }) => {
         try {
-          const result = await client.createFarmer({
+          const result = await client.createPendingUpdate('farmer', {
             farmerName,
             phoneNumber,
             village,
@@ -31,7 +31,7 @@ export const farmerTools: ToolModule = {
           });
           return toolSuccess(result);
         } catch (error) {
-          return toolError('create farmer', error);
+          return toolError('submit pending farmer', error);
         }
       }
     );
@@ -39,9 +39,9 @@ export const farmerTools: ToolModule = {
     server.registerTool(
       'update_farmer',
       {
-        title: 'Update Farmer',
+        title: 'Update Approved Farmer',
         description:
-          'Update an existing Milk Dairy farmer by their 5-digit farmerId. Provide at least one field to update (farmerName, phoneNumber, village, or address).',
+          'Update an existing approved Milk Dairy farmer by their 5-digit farmerId.',
         inputSchema: {
           farmerId: z.string().trim().min(1, 'farmerId is required'),
           farmerName: z.string().trim().min(2).optional(),
@@ -80,8 +80,8 @@ export const farmerTools: ToolModule = {
     server.registerTool(
       'delete_farmer',
       {
-        title: 'Delete Farmer',
-        description: 'Delete an existing Milk Dairy farmer from MongoDB using their 5-digit farmerId.',
+        title: 'Delete Approved Farmer',
+        description: 'Delete an existing approved Milk Dairy farmer using their 5-digit farmerId.',
         inputSchema: {
           farmerId: z.string().trim().min(1, 'farmerId is required'),
         },
@@ -99,9 +99,9 @@ export const farmerTools: ToolModule = {
     server.registerTool(
       'list_farmers',
       {
-        title: 'List Farmers',
+        title: 'List Approved Farmers',
         description:
-          'Retrieve Milk Dairy farmers from MongoDB, optionally filtered by village name (case-insensitive).',
+          'Retrieve approved Milk Dairy farmers from MongoDB, optionally filtered by village name (case-insensitive).',
         inputSchema: {
           village: z.string().trim().optional(),
         },
@@ -117,4 +117,3 @@ export const farmerTools: ToolModule = {
     );
   },
 };
-

@@ -16,6 +16,7 @@ export interface DashboardStats {
   totalDoctors: number;
   animalsTreated: number;
   registeredVillages: number;
+  totalAnimals: number;
 }
 
 export interface DoctorRecord {
@@ -23,6 +24,7 @@ export interface DoctorRecord {
   doctorName: string;
   phoneNumber: string;
   professionalDetails?: string;
+  imageUrl?: string;
   registrationDate?: string;
 }
 
@@ -32,6 +34,7 @@ export interface FarmerRecord {
   phoneNumber: string;
   village: string;
   address?: string;
+  imageUrl?: string;
   registrationDate?: string;
 }
 
@@ -45,7 +48,21 @@ export interface AnimalRecord {
   farmerName: string;
   mobileNumber: string;
   village?: string;
+  imageUrl?: string;
   registrationDate?: string;
+}
+
+export type UpdateCategory = 'doctor' | 'farmer' | 'animal' | 'medicine' | 'feed_product';
+
+export interface PendingUpdateRecord {
+  updateId: string;
+  category: UpdateCategory;
+  generatedId: string;
+  payload: Record<string, unknown>;
+  imageUrl?: string;
+  status: 'pending' | 'processing' | 'approved' | 'cancelled';
+  source: string;
+  createdAt?: string;
 }
 
 export interface ApiResponse<T> {
@@ -105,16 +122,19 @@ export class BackendClient {
     return response.data.data;
   }
 
-  // Doctors
-  async createDoctor(payload: {
-    doctorName: string;
-    phoneNumber: string;
-    professionalDetails?: string;
-  }): Promise<ApiResponse<DoctorRecord>> {
-    const response = await this.http.post<ApiResponse<DoctorRecord>>('/doctors', payload);
+  async createPendingUpdate(
+    category: UpdateCategory,
+    payload: Record<string, unknown>
+  ): Promise<ApiResponse<PendingUpdateRecord>> {
+    const response = await this.http.post<ApiResponse<PendingUpdateRecord>>('/updates', {
+      category,
+      payload,
+      source: 'mcp',
+    });
     return response.data;
   }
 
+  // Doctors
   async updateDoctor(
     doctorId: string,
     payload: {
@@ -145,16 +165,6 @@ export class BackendClient {
     return response.data;
   }
 
-  async createFarmer(payload: {
-    farmerName: string;
-    phoneNumber: string;
-    village: string;
-    address?: string;
-  }): Promise<ApiResponse<FarmerRecord>> {
-    const response = await this.http.post<ApiResponse<FarmerRecord>>('/farmers', payload);
-    return response.data;
-  }
-
   async updateFarmer(
     farmerId: string,
     payload: {
@@ -179,20 +189,6 @@ export class BackendClient {
   }
 
   // Animals / Cows
-  async createAnimal(payload: {
-    farmerName: string;
-    mobileNumber: string;
-    animalType?: 'Cow' | 'Buffalo';
-    animalName?: string;
-    breed?: string;
-    age?: number;
-    gender?: 'Female' | 'Male';
-    village?: string;
-  }): Promise<ApiResponse<AnimalRecord>> {
-    const response = await this.http.post<ApiResponse<AnimalRecord>>('/animals', payload);
-    return response.data;
-  }
-
   async updateAnimal(
     animalId: string,
     payload: {

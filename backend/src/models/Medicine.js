@@ -17,6 +17,28 @@ const medicineSchema = new mongoose.Schema(
       trim: true,
       maxlength: [150, 'Medicine name cannot exceed 150 characters'],
     },
+    brandName: {
+      type: String,
+      required: [true, 'Medicine brand name is required'],
+      trim: true,
+      maxlength: [150, 'Brand name cannot exceed 150 characters'],
+    },
+    expiryDate: {
+      type: Date,
+      required: [true, 'Expiry date is required'],
+    },
+    cost: {
+      type: Number,
+      required: [true, 'Cost is required'],
+      min: [0, 'Cost cannot be negative'],
+    },
+    orderNumber: {
+      type: String,
+      required: true,
+      unique: true,
+      immutable: true,
+      trim: true,
+    },
     description: {
       type: String,
       trim: true,
@@ -25,9 +47,14 @@ const medicineSchema = new mongoose.Schema(
     },
     medicineType: {
       type: String,
-      required: [true, 'Medicine type is required'],
       trim: true,
       maxlength: [100, 'Medicine type cannot exceed 100 characters'],
+      default: 'General',
+    },
+    imageUrl: {
+      type: String,
+      trim: true,
+      default: '',
     },
     createdAt: {
       type: Date,
@@ -42,6 +69,7 @@ const medicineSchema = new mongoose.Schema(
 );
 
 medicineSchema.index({ medicineName: 1 });
+medicineSchema.index({ brandName: 1 });
 medicineSchema.index({ medicineType: 1 });
 
 const Medicine = mongoose.model('Medicine', medicineSchema, 'medicines');

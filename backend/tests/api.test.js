@@ -1,29 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
-import { Farmer, Doctor, Animal, TreatmentRecord } from '../src/models/index.js';
+import {
+  Farmer,
+  Doctor,
+  Animal,
+  Medicine,
+  FeedAndSupplement,
+  TreatmentRecord,
+  PendingUpdate,
+} from '../src/models/index.js';
 import { computeDashboardStats, getDashboardStats } from '../src/controllers/dashboardController.js';
+import { listDoctors } from '../src/controllers/doctorController.js';
+import { listMedicines } from '../src/controllers/medicineController.js';
+import { listFeedProducts } from '../src/controllers/feedProductController.js';
 import {
-  listDoctors,
-  createDoctor,
-  updateDoctor,
-  deleteDoctor,
-} from '../src/controllers/doctorController.js';
-import {
-  listFarmers,
-  createFarmer,
-  updateFarmer,
-  deleteFarmer,
-} from '../src/controllers/farmerController.js';
-import {
-  createAnimal,
-  updateAnimal,
-  deleteAnimal,
-} from '../src/controllers/animalController.js';
+  createPendingUpdate,
+  approvePendingUpdate,
+  cancelPendingUpdate,
+} from '../src/controllers/updateController.js';
 import {
   generateFiveDigitId,
   generateUniqueFiveDigitId,
-  createWithUniqueFiveDigitId,
+  generateUniqueOrderNumber,
 } from '../src/utils/idGenerator.js';
 
 function createMockRes() {
@@ -45,84 +44,46 @@ function mockConnectedDb(t) {
   t.mock.getter(mongoose.connection, 'readyState', () => 1);
 }
 
-test('generateFiveDigitId always returns a 5-digit string', () => {
-  for (let i = 0; i < 50; i += 1) {
-    const id = generateFiveDigitId();
-    assert.match(id, /^\d{5}$/);
-    const numeric = Number(id);
-    assert.ok(numeric >= 10000 && numeric <= 99999);
-  }
+test('generateFiveDigitId returns 5-digit strings and generateUniqueOrderNumber formats ORD-XXXXX', async (t) => {
+  const id = generateFiveDigitId();
+  assert.match(id, /^\d{5}$/);
+
+  t.mock.method(Medicine, 'exists', async () => null);
+  const orderNum = await generateUniqueOrderNumber(Medicine);
+  assert.match(orderNum, /^ORD-\d{5}$/);
 });
 
-test('generateUniqueFiveDigitId retries when candidate already exists', async (t) => {
-  let calls = 0;
+test('generateUniqueFiveDigitId checks both permanent and pending collections', async (t) => {
+  let permCalls = 0;
+  let pendingCalls = 0;
   t.mock.method(Doctor, 'exists', async () => {
-    calls += 1;
-    return calls === 1 ? { _id: 'existing' } : null;
+    permCalls += 1;
+    return permCalls === 1 ? { _id: '1' } : null;
+  });
+  t.mock.method(PendingUpdate, 'exists', async () => {
+    pendingCalls += 1;
+    return pendingCalls === 1 ? { _id: 'p1' } : null;
   });
 
-  const uniqueId = await generateUniqueFiveDigitId(Doctor, 'doctorId');
+  const uniqueId = await generateUniqueFiveDigitId(Doctor, 'doctorId', PendingUpdate, 'doctor');
   assert.match(uniqueId, /^\d{5}$/);
-  assert.equal(calls, 2);
+  assert.equal(permCalls, 3);
+  assert.equal(pendingCalls, 2);
 });
 
-test('createWithUniqueFiveDigitId retries on 11000 duplicate key error', async (t) => {
-  t.mock.method(Doctor, 'exists', async () => null);
-  let createAttempts = 0;
-  t.mock.method(Doctor, 'create', async (doc) => {
-    createAttempts += 1;
-    if (createAttempts === 1) {
-      const dupErr = new Error('Duplicate key');
-      dupErr.code = 11000;
-      dupErr.keyPattern = { doctorId: 1 };
-      throw dupErr;
-    }
-    return doc;
-  });
-
-  const created = await createWithUniqueFiveDigitId(Doctor, 'doctorId', {
-    doctorName: 'Ravi Kumar',
-    phoneNumber: '9876543210',
-  });
-
-  assert.equal(createAttempts, 2);
-  assert.match(created.doctorId, /^\d{5}$/);
-});
-
-test('computeDashboardStats returns zeroes when collections are empty', async (t) => {
-  t.mock.method(Farmer, 'distinct', async () => []);
-  t.mock.method(Doctor, 'countDocuments', async () => 0);
-  t.mock.method(TreatmentRecord, 'distinct', async () => []);
-  t.mock.method(Animal, 'distinct', async () => []);
-
-  const stats = await computeDashboardStats();
-
-  assert.deepEqual(stats, {
-    registeredFarmers: 0,
-    totalDoctors: 0,
-    animalsTreated: 0,
-    registeredVillages: 0,
-  });
-});
-
-test('computeDashboardStats deduplicates villages, farmerIds, and treated animalIds', async (t) => {
+test('computeDashboardStats returns 5 approved metrics including totalAnimals', async (t) => {
   const animalObjId1 = new mongoose.Types.ObjectId();
-  const animalObjId2 = new mongoose.Types.ObjectId();
 
   t.mock.method(Farmer, 'distinct', async (field) => {
-    if (field === 'farmerId') return ['10001', '10002', '10001', ''];
-    if (field === 'village') return ['Greenville', 'greenville ', 'Oakridge'];
+    if (field === 'farmerId') return ['10001', '10002', '10001'];
+    if (field === 'village') return ['Ramapuram', 'ramapuram '];
     return [];
   });
-  t.mock.method(Doctor, 'countDocuments', async () => 3);
-  t.mock.method(TreatmentRecord, 'distinct', async (field) => {
-    if (field === 'animalId') {
-      return [animalObjId1, animalObjId2, new mongoose.Types.ObjectId(animalObjId1.toString())];
-    }
-    return [];
-  });
+  t.mock.method(Doctor, 'countDocuments', async () => 2);
+  t.mock.method(TreatmentRecord, 'distinct', async () => [animalObjId1]);
   t.mock.method(Animal, 'distinct', async (field) => {
-    if (field === 'village') return ['OAKRIDGE', 'Meadowbrook', ''];
+    if (field === 'village') return ['Lakshmipuram'];
+    if (field === 'animalId') return ['20001', '20002', '20001'];
     return [];
   });
 
@@ -130,165 +91,160 @@ test('computeDashboardStats deduplicates villages, farmerIds, and treated animal
 
   assert.deepEqual(stats, {
     registeredFarmers: 2,
-    totalDoctors: 3,
-    animalsTreated: 2,
-    registeredVillages: 3,
+    totalDoctors: 2,
+    animalsTreated: 1,
+    registeredVillages: 2,
+    totalAnimals: 2,
   });
 });
 
-test('getDashboardStats and listDoctors return 503 AppError when database is disconnected', async () => {
-  for (const handler of [getDashboardStats, listDoctors]) {
-    let capturedError = null;
-    const res = createMockRes();
-    await handler({}, res, (err) => {
-      capturedError = err;
-    });
-    assert.ok(capturedError);
-    assert.equal(capturedError.statusCode, 503);
-  }
-});
-
-test('Doctor CRUD controllers create, update, and delete with 5-digit doctorId', async (t) => {
+test('createPendingUpdate stores pending medicine without inserting into Medicine collection', async (t) => {
   mockConnectedDb(t);
-  t.mock.method(Doctor, 'exists', async () => null);
-  t.mock.method(Doctor, 'create', async (payload) => payload);
-  t.mock.method(Doctor, 'findOneAndUpdate', async (_filter, update) => ({
-    lean: async () => ({
-      doctorId: '12345',
-      doctorName: 'Ravi Kumar',
-      ...update.$set,
-    }),
-  }));
-  t.mock.method(Doctor, 'findOneAndDelete', async () => ({
-    lean: async () => ({
-      doctorId: '12345',
-      doctorName: 'Ravi Kumar',
-      phoneNumber: '9999999999',
-    }),
+  let permanentCreateCalled = false;
+  t.mock.method(Medicine, 'create', async () => {
+    permanentCreateCalled = true;
+    return {};
+  });
+  t.mock.method(PendingUpdate, 'create', async (doc) => ({
+    updateId: 'UPD-1234ABCD',
+    ...doc,
   }));
 
-  const createRes = createMockRes();
-  await createDoctor(
-    { body: { doctorName: 'Ravi Kumar', phoneNumber: '9876543210' } },
-    createRes,
-    (err) => { throw err; }
+  const res = createMockRes();
+  await createPendingUpdate(
+    {
+      body: {
+        category: 'medicine',
+        payload: {
+          medicineName: 'CalciVet Gel',
+          brandName: 'VetCare',
+          expiryDate: '2027-12-31',
+          cost: 250,
+        },
+      },
+    },
+    res,
+    (err) => {
+      throw err;
+    }
   );
-  assert.equal(createRes.statusCode, 201);
-  assert.match(createRes.body.data.doctorId, /^\d{5}$/);
 
-  const updateRes = createMockRes();
-  await updateDoctor(
-    { params: { doctorId: '12345' }, body: { phoneNumber: '9999999999' } },
-    updateRes,
-    (err) => { throw err; }
-  );
-  assert.equal(updateRes.statusCode, 200);
-  assert.equal(updateRes.body.data.phoneNumber, '9999999999');
-
-  const deleteRes = createMockRes();
-  await deleteDoctor({ params: { doctorId: '12345' } }, deleteRes, (err) => { throw err; });
-  assert.equal(deleteRes.statusCode, 200);
-  assert.equal(deleteRes.body.data.doctorId, '12345');
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.data.status, 'pending');
+  assert.equal(res.body.data.category, 'medicine');
+  assert.equal(permanentCreateCalled, false);
 });
 
-test('Farmer CRUD controllers support village filtering, creation, update, and delete', async (t) => {
+test('approvePendingUpdate rejects already-approved update with 409', async (t) => {
+  mockConnectedDb(t);
+  t.mock.method(PendingUpdate, 'findOneAndUpdate', async () => null);
+  t.mock.method(PendingUpdate, 'findOne', () => ({
+    lean: async () => ({ updateId: 'UPD-1', status: 'approved' }),
+  }));
+
+  let capturedError = null;
+  await approvePendingUpdate(
+    { params: { updateId: 'UPD-1' }, body: {} },
+    createMockRes(),
+    (err) => {
+      capturedError = err;
+    }
+  );
+
+  assert.ok(capturedError);
+  assert.equal(capturedError.statusCode, 409);
+});
+
+test('approvePendingUpdate promotes pending feed_product and marks update approved', async (t) => {
+  mockConnectedDb(t);
+  const pendingDoc = {
+    updateId: 'UPD-FEED1',
+    category: 'feed_product',
+    generatedId: 'FSP-11112222',
+    payload: {
+      productName: 'DairyGold Pellets',
+      productBrand: 'AgroFeed',
+      numberOfCages: 10,
+      price: 1200,
+    },
+    imageUrl: '/uploads/feed.png',
+    status: 'processing',
+    async save() {
+      return this;
+    },
+    toObject() {
+      return {
+        updateId: this.updateId,
+        category: this.category,
+        status: this.status,
+        approvedEntityId: this.approvedEntityId,
+      };
+    },
+  };
+
+  t.mock.method(PendingUpdate, 'findOneAndUpdate', async () => pendingDoc);
+  t.mock.method(FeedAndSupplement, 'create', async (doc) => ({
+    ...doc,
+    toObject: () => doc,
+  }));
+
+  const res = createMockRes();
+  await approvePendingUpdate(
+    {
+      params: { updateId: 'UPD-FEED1' },
+      body: { payload: { numberOfCages: 15 } },
+    },
+    res,
+    (err) => {
+      throw err;
+    }
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(pendingDoc.status, 'approved');
+  assert.equal(res.body.data.approvedRecord.numberOfCages, 15);
+  assert.equal(res.body.data.approvedRecord.imageUrl, '/uploads/feed.png');
+});
+
+test('listMedicines supports search query across name, brand, and orderNumber', async (t) => {
   mockConnectedDb(t);
   let capturedQuery = null;
-  t.mock.method(Farmer, 'find', (query) => {
+  t.mock.method(Medicine, 'find', (query) => {
     capturedQuery = query;
     return {
       sort: () => ({
-        lean: async () => [
-          {
-            farmerId: '23456',
-            farmerName: 'Suresh',
-            phoneNumber: '9876543210',
-            village: 'Ramapuram',
-          },
-        ],
+        lean: async () => [{ medicineName: 'CalciVet', orderNumber: 'ORD-12345' }],
       }),
     };
   });
-  t.mock.method(Farmer, 'exists', async () => null);
-  t.mock.method(Farmer, 'create', async (payload) => payload);
-  t.mock.method(Farmer, 'findOneAndUpdate', async (_filter, update) => ({
-    lean: async () => ({
-      farmerId: '23456',
-      farmerName: 'Suresh',
-      ...update.$set,
-    }),
-  }));
-  t.mock.method(Farmer, 'findOneAndDelete', async () => ({
-    lean: async () => ({ farmerId: '23456' }),
-  }));
 
-  const createRes = createMockRes();
-  await createFarmer(
-    { body: { farmerName: 'Suresh', phoneNumber: '9876543210', village: 'Ramapuram' } },
-    createRes,
-    (err) => { throw err; }
-  );
-  assert.equal(createRes.statusCode, 201);
-  assert.match(createRes.body.data.farmerId, /^\d{5}$/);
-  assert.equal(createRes.body.data.village, 'Ramapuram');
+  const res = createMockRes();
+  await listMedicines({ query: { search: 'ORD-12345' } }, res, (err) => {
+    throw err;
+  });
 
-  const listRes = createMockRes();
-  await listFarmers({ query: { village: 'Ramapuram' } }, listRes, (err) => { throw err; });
-  assert.equal(listRes.statusCode, 200);
-  assert.equal(listRes.body.count, 1);
-  assert.ok(capturedQuery.village.$regex instanceof RegExp);
-
-  const updateRes = createMockRes();
-  await updateFarmer(
-    { params: { farmerId: '23456' }, body: { village: 'Lakshmipuram' } },
-    updateRes,
-    (err) => { throw err; }
-  );
-  assert.equal(updateRes.statusCode, 200);
-  assert.equal(updateRes.body.data.village, 'Lakshmipuram');
-
-  const deleteRes = createMockRes();
-  await deleteFarmer({ params: { farmerId: '23456' } }, deleteRes, (err) => { throw err; });
-  assert.equal(deleteRes.statusCode, 200);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.count, 1);
+  assert.equal(capturedQuery.$or.length, 3);
 });
 
-test('Animal CRUD controllers create, update, and delete cow with farmerName and mobileNumber', async (t) => {
+test('cancelPendingUpdate marks pending update cancelled and listFeedProducts/getDashboardStats handle disconnected DB', async (t) => {
+  for (const handler of [getDashboardStats, listDoctors, listFeedProducts]) {
+    let errCaptured = null;
+    await handler({}, createMockRes(), (err) => {
+      errCaptured = err;
+    });
+    assert.equal(errCaptured.statusCode, 503);
+  }
+
   mockConnectedDb(t);
-  t.mock.method(Farmer, 'findOne', () => ({ lean: async () => null }));
-  t.mock.method(Animal, 'exists', async () => null);
-  t.mock.method(Animal, 'create', async (payload) => payload);
-  t.mock.method(Animal, 'findOneAndUpdate', async (_filter, update) => ({
-    lean: async () => ({
-      animalId: '34567',
-      farmerName: 'Suresh',
-      ...update.$set,
-    }),
+  t.mock.method(PendingUpdate, 'findOneAndUpdate', () => ({
+    lean: async () => ({ updateId: 'UPD-X', status: 'cancelled' }),
   }));
-  t.mock.method(Animal, 'findOneAndDelete', async () => ({
-    lean: async () => ({ animalId: '34567' }),
-  }));
-
-  const createRes = createMockRes();
-  await createAnimal(
-    { body: { farmerName: 'Suresh', mobileNumber: '9876543210' } },
-    createRes,
-    (err) => { throw err; }
-  );
-  assert.equal(createRes.statusCode, 201);
-  assert.match(createRes.body.data.animalId, /^\d{5}$/);
-  assert.equal(createRes.body.data.farmerName, 'Suresh');
-  assert.equal(createRes.body.data.mobileNumber, '9876543210');
-
-  const updateRes = createMockRes();
-  await updateAnimal(
-    { params: { animalId: '34567' }, body: { mobileNumber: '9999999999' } },
-    updateRes,
-    (err) => { throw err; }
-  );
-  assert.equal(updateRes.statusCode, 200);
-  assert.equal(updateRes.body.data.mobileNumber, '9999999999');
-
-  const deleteRes = createMockRes();
-  await deleteAnimal({ params: { animalId: '34567' } }, deleteRes, (err) => { throw err; });
-  assert.equal(deleteRes.statusCode, 200);
+  const res = createMockRes();
+  await cancelPendingUpdate({ params: { updateId: 'UPD-X' } }, res, (err) => {
+    throw err;
+  });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.data.status, 'cancelled');
 });

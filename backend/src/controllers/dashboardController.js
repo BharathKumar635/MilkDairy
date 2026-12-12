@@ -3,13 +3,14 @@ import { Farmer, Doctor, Animal, TreatmentRecord } from '../models/index.js';
 import { AppError } from '../middleware/errorHandler.js';
 
 export async function computeDashboardStats() {
-  const [farmerIds, totalDoctors, treatedAnimalIds, farmerVillages, animalVillages] =
+  const [farmerIds, totalDoctors, treatedAnimalIds, farmerVillages, animalVillages, animalIds] =
     await Promise.all([
       Farmer.distinct('farmerId'),
       Doctor.countDocuments(),
       TreatmentRecord.distinct('animalId'),
       Farmer.distinct('village'),
       Animal.distinct('village'),
+      Animal.distinct('animalId'),
     ]);
 
   const uniqueFarmerIds = new Set(
@@ -26,11 +27,16 @@ export async function computeDashboardStats() {
       .filter(Boolean)
   );
 
+  const uniqueAnimalIds = new Set(
+    animalIds.map((id) => (typeof id === 'string' ? id.trim() : '')).filter(Boolean)
+  );
+
   return {
     registeredFarmers: uniqueFarmerIds.size,
     totalDoctors: Number(totalDoctors) || 0,
     animalsTreated: uniqueTreatedAnimals.size,
     registeredVillages: uniqueVillages.size,
+    totalAnimals: uniqueAnimalIds.size,
   };
 }
 

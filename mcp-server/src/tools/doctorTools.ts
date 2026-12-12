@@ -11,9 +11,9 @@ export const doctorTools: ToolModule = {
     server.registerTool(
       'create_doctor',
       {
-        title: 'Create Doctor',
+        title: 'Submit Pending Doctor',
         description:
-          'Create a new Milk Dairy doctor with doctorName and phoneNumber. Automatically generates a unique 5-digit doctorId in MongoDB.',
+          'Submit a new doctor record to the Updates queue for owner approval with doctorName and phoneNumber. Automatically assigns a unique 5-digit Doctor ID. Does not become permanent until approved by the owner.',
         inputSchema: {
           doctorName: z.string().trim().min(2, 'Doctor name must be at least 2 characters'),
           phoneNumber: z.string().trim().min(7, 'Valid phone number is required'),
@@ -22,14 +22,14 @@ export const doctorTools: ToolModule = {
       },
       async ({ doctorName, phoneNumber, professionalDetails }) => {
         try {
-          const result = await client.createDoctor({
+          const result = await client.createPendingUpdate('doctor', {
             doctorName,
             phoneNumber,
             ...(professionalDetails !== undefined ? { professionalDetails } : {}),
           });
           return toolSuccess(result);
         } catch (error) {
-          return toolError('create doctor', error);
+          return toolError('submit pending doctor', error);
         }
       }
     );
@@ -37,9 +37,9 @@ export const doctorTools: ToolModule = {
     server.registerTool(
       'update_doctor',
       {
-        title: 'Update Doctor',
+        title: 'Update Approved Doctor',
         description:
-          'Update an existing Milk Dairy doctor by their 5-digit doctorId. Provide at least one field to update (doctorName, phoneNumber, or professionalDetails).',
+          'Update an existing approved Milk Dairy doctor by their 5-digit doctorId.',
         inputSchema: {
           doctorId: z.string().trim().min(1, 'doctorId is required'),
           doctorName: z.string().trim().min(2).optional(),
@@ -75,8 +75,8 @@ export const doctorTools: ToolModule = {
     server.registerTool(
       'delete_doctor',
       {
-        title: 'Delete Doctor',
-        description: 'Delete an existing Milk Dairy doctor from MongoDB using their 5-digit doctorId.',
+        title: 'Delete Approved Doctor',
+        description: 'Delete an existing approved Milk Dairy doctor using their 5-digit doctorId.',
         inputSchema: {
           doctorId: z.string().trim().min(1, 'doctorId is required'),
         },
@@ -92,4 +92,3 @@ export const doctorTools: ToolModule = {
     );
   },
 };
-

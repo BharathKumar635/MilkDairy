@@ -11,7 +11,7 @@ export const dashboardTools: ToolModule = {
       {
         title: 'Get Milk Dairy Dashboard Statistics',
         description:
-          'Fetch live Milk Dairy organization statistics: registeredFarmers, totalDoctors, animalsTreated, and registeredVillages.',
+          'Fetch live Milk Dairy organization statistics for approved records: registeredFarmers, totalDoctors, animalsTreated, registeredVillages, and totalAnimals.',
       },
       async () => {
         try {

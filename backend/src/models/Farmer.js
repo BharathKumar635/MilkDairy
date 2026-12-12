@@ -42,6 +42,11 @@ const farmerSchema = new mongoose.Schema(
       required: true,
       default: Date.now,
     },
+    imageUrl: {
+      type: String,
+      trim: true,
+      default: '',
+    },
   },
   {
     versionKey: false,

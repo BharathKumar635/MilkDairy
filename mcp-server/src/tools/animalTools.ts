@@ -11,9 +11,9 @@ export const animalTools: ToolModule = {
     server.registerTool(
       'create_animal',
       {
-        title: 'Create Cow / Animal',
+        title: 'Submit Pending Cow / Animal',
         description:
-          'Register a new cow or animal with respective farmerName and mobileNumber. Automatically generates a unique 5-digit animalId in MongoDB.',
+          'Submit a new cow or animal record to the Updates queue for owner approval with respective farmerName and mobileNumber. Automatically assigns a unique 5-digit Animal ID. Does not become permanent until approved by the owner.',
         inputSchema: {
           farmerName: z.string().trim().min(2, 'Farmer name must be at least 2 characters'),
           mobileNumber: z.string().trim().min(7, 'Valid mobile number is required'),
@@ -27,10 +27,10 @@ export const animalTools: ToolModule = {
       },
       async (input) => {
         try {
-          const result = await client.createAnimal(input);
+          const result = await client.createPendingUpdate('animal', input);
           return toolSuccess(result);
         } catch (error) {
-          return toolError('create animal', error);
+          return toolError('submit pending animal', error);
         }
       }
     );
@@ -38,9 +38,9 @@ export const animalTools: ToolModule = {
     server.registerTool(
       'update_animal',
       {
-        title: 'Update Cow / Animal',
+        title: 'Update Approved Cow / Animal',
         description:
-          'Update an existing cow or animal record in MongoDB using its 5-digit animalId.',
+          'Update an existing approved cow or animal record in MongoDB using its 5-digit animalId.',
         inputSchema: {
           animalId: z.string().trim().min(1, 'animalId is required'),
           farmerName: z.string().trim().min(2).optional(),
@@ -74,9 +74,9 @@ export const animalTools: ToolModule = {
     server.registerTool(
       'delete_animal',
       {
-        title: 'Delete Cow / Animal',
+        title: 'Delete Approved Cow / Animal',
         description:
-          'Delete an existing cow or animal record from MongoDB using its 5-digit animalId.',
+          'Delete an existing approved cow or animal record from MongoDB using its 5-digit animalId.',
         inputSchema: {
           animalId: z.string().trim().min(1, 'animalId is required'),
         },
@@ -92,4 +92,3 @@ export const animalTools: ToolModule = {
     );
   },
 };
-

@@ -17,9 +17,25 @@ const feedAndSupplementSchema = new mongoose.Schema(
       trim: true,
       maxlength: [150, 'Product name cannot exceed 150 characters'],
     },
+    productBrand: {
+      type: String,
+      required: [true, 'Product brand is required'],
+      trim: true,
+      maxlength: [150, 'Product brand cannot exceed 150 characters'],
+    },
+    numberOfCages: {
+      type: Number,
+      required: [true, 'Number of cages is required'],
+      min: [0, 'Number of cages cannot be negative'],
+    },
+    price: {
+      type: Number,
+      required: [true, 'Price is required'],
+      min: [0, 'Price cannot be negative'],
+    },
     productType: {
       type: String,
-      required: [true, 'Product type is required'],
+      default: 'Feed',
       enum: {
         values: ['Feed', 'Supplement'],
         message: 'Product type must be Feed or Supplement',
@@ -29,6 +45,11 @@ const feedAndSupplementSchema = new mongoose.Schema(
       type: String,
       trim: true,
       maxlength: [500, 'Description cannot exceed 500 characters'],
+      default: '',
+    },
+    imageUrl: {
+      type: String,
+      trim: true,
       default: '',
     },
     createdAt: {
@@ -44,6 +65,7 @@ const feedAndSupplementSchema = new mongoose.Schema(
 );
 
 feedAndSupplementSchema.index({ productName: 1 });
+feedAndSupplementSchema.index({ productBrand: 1 });
 feedAndSupplementSchema.index({ productType: 1 });
 
 const FeedAndSupplement = mongoose.model(

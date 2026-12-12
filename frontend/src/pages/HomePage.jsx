@@ -4,6 +4,7 @@ import {
   DoctorsIcon,
   AnimalsTreatedIcon,
   VillagesIcon,
+  TotalAnimalsIcon,
 } from '../components/common/Icons.jsx';
 import { fetchDashboardStats } from '../services/api.js';
 
@@ -11,26 +12,37 @@ const STAT_CARDS = [
   {
     key: 'registeredFarmers',
     label: 'Registered Farmers',
-    caption: 'Unique farmer accounts registered',
+    caption: 'Approved farmer accounts',
     icon: FarmersIcon,
+    accent: 'blue',
   },
   {
     key: 'totalDoctors',
     label: 'Total Doctors',
-    caption: 'Veterinary doctors with the organization',
+    caption: 'Approved veterinary doctors',
     icon: DoctorsIcon,
+    accent: 'green',
   },
   {
     key: 'animalsTreated',
     label: 'Animals Treated',
     caption: 'Unique cows & buffaloes treated',
     icon: AnimalsTreatedIcon,
+    accent: 'blue',
   },
   {
     key: 'registeredVillages',
     label: 'Registered Villages',
     caption: 'Unique villages served',
     icon: VillagesIcon,
+    accent: 'green',
+  },
+  {
+    key: 'totalAnimals',
+    label: 'Total Cows / Animals',
+    caption: 'Approved cow & animal records',
+    icon: TotalAnimalsIcon,
+    accent: 'blue',
   },
 ];
 
@@ -40,6 +52,7 @@ export default function HomePage() {
     totalDoctors: 0,
     animalsTreated: 0,
     registeredVillages: 0,
+    totalAnimals: 0,
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -54,6 +67,7 @@ export default function HomePage() {
         totalDoctors: data?.totalDoctors ?? 0,
         animalsTreated: data?.animalsTreated ?? 0,
         registeredVillages: data?.registeredVillages ?? 0,
+        totalAnimals: data?.totalAnimals ?? 0,
       });
     } catch (err) {
       const message =
@@ -76,7 +90,7 @@ export default function HomePage() {
         <div>
           <h2 className="page-heading">Organization Overview</h2>
           <p className="page-subheading">
-            Live dairy organization metrics from MongoDB.
+            Live Milk Dairy statistics from owner-approved permanent records in MongoDB.
           </p>
         </div>
         <button
@@ -92,18 +106,22 @@ export default function HomePage() {
       {error && (
         <div className="alert-banner alert-banner--error" role="alert">
           <span>Could not load live statistics: {error}</span>
-          <button type="button" className="btn btn-secondary" onClick={loadStats}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={loadStats}>
             Retry
           </button>
         </div>
       )}
 
       <div className="stats-grid">
-        {STAT_CARDS.map(({ key, label, caption, icon: Icon }) => (
+        {STAT_CARDS.map(({ key, label, caption, icon: Icon, accent }) => (
           <article key={key} className="stat-card">
             <div className="stat-card-top">
               <span className="stat-label">{label}</span>
-              <span className="stat-icon-box">
+              <span
+                className={`stat-icon-box ${
+                  accent === 'green' ? 'stat-icon-box--green' : ''
+                }`}
+              >
                 <Icon size={22} />
               </span>
             </div>

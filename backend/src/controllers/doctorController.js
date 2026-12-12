@@ -3,8 +3,8 @@ import { AppError } from '../middleware/errorHandler.js';
 import { createWithUniqueFiveDigitId } from '../utils/idGenerator.js';
 import { assertDatabaseConnected, pickAllowedUpdates } from '../utils/controllerHelpers.js';
 
-const DOCTOR_FIELDS = 'doctorId doctorName phoneNumber professionalDetails registrationDate';
-const UPDATABLE_DOCTOR_FIELDS = ['doctorName', 'phoneNumber', 'professionalDetails'];
+const DOCTOR_FIELDS = 'doctorId doctorName phoneNumber professionalDetails registrationDate imageUrl';
+const UPDATABLE_DOCTOR_FIELDS = ['doctorName', 'phoneNumber', 'professionalDetails', 'imageUrl'];
 
 export async function listDoctors(_req, res, next) {
   try {

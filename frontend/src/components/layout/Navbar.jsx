@@ -1,7 +1,9 @@
+import { NavLink } from 'react-router-dom';
 import BrandLogo from '../common/BrandLogo.jsx';
 import StatusBadge from '../common/StatusBadge.jsx';
+import { UpdatesIcon } from '../common/Icons.jsx';
 
-export default function Navbar({ pageTitle, onMenuToggle }) {
+export default function Navbar({ pageTitle, pendingCount = 0, onMenuToggle }) {
   return (
     <header className="navbar">
       <div className="navbar-left">
@@ -20,6 +22,18 @@ export default function Navbar({ pageTitle, onMenuToggle }) {
       </div>
 
       <div className="navbar-right">
+        <NavLink
+          to="/updates"
+          className={({ isActive }) =>
+            `navbar-updates-link ${isActive ? 'active' : ''}`
+          }
+        >
+          <UpdatesIcon size={16} />
+          <span>Updates</span>
+          <span className="navbar-updates-count" aria-label={`${pendingCount} pending updates`}>
+            {pendingCount}
+          </span>
+        </NavLink>
         <StatusBadge tone="success" label="Milk Dairy" />
       </div>
     </header>

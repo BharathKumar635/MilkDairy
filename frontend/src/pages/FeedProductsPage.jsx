@@ -1,27 +1,127 @@
+import { useEffect, useState } from 'react';
 import Card from '../components/common/Card.jsx';
 import StatusBadge from '../components/common/StatusBadge.jsx';
+import { FeedProductsIcon } from '../components/common/Icons.jsx';
+import { fetchFeedProducts, resolveMediaUrl } from '../services/api.js';
 
 export default function FeedProductsPage() {
+  const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const loadProducts = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await fetchFeedProducts();
+      setProducts(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'Unable to load feed & products.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadProducts();
+  }, []);
+
   return (
     <div>
-      <div className="page-header">
-        <h2 className="page-heading">Feed &amp; Products</h2>
-        <p className="page-subheading">
-          Dairy feed and supplement products section for Milk Dairy.
-        </p>
-      </div>
-
-      <Card
-        title="Feed & Products Overview"
-        badge={<StatusBadge tone="neutral" label="Upcoming Phase" />}
-      >
-        <div className="empty-state">
-          <p className="empty-state-title">Feed &amp; Products management is scheduled for an upcoming phase</p>
-          <p className="empty-state-text">
-            This section is prepared in the navigation layout and will support feed and supplement workflows once specified.
+      <div className="page-header page-header-row">
+        <div>
+          <h2 className="page-heading">Approved Feed &amp; Products</h2>
+          <p className="page-subheading">
+            Dairy feed and supplement products approved by the owner.
           </p>
         </div>
-      </Card>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <StatusBadge
+            tone="success"
+            label={loading ? 'Loading...' : `${products.length} Approved`}
+          />
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={loadProducts}
+            disabled={loading}
+          >
+            {loading ? 'Refreshing...' : 'Refresh'}
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="alert-banner alert-banner--error" role="alert">
+          <span>Could not load feed &amp; products: {error}</span>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={loadProducts}>
+            Retry
+          </button>
+        </div>
+      )}
+
+      {loading ? (
+        <Card>
+          <div className="empty-state">
+            <p className="empty-state-text">Loading approved feed &amp; products...</p>
+          </div>
+        </Card>
+      ) : products.length === 0 ? (
+        <Card>
+          <div className="empty-state">
+            <p className="empty-state-title">No approved feed &amp; products yet</p>
+            <p className="empty-state-text">
+              Feed &amp; products submitted by Claude appear in Updates and move here after owner approval.
+            </p>
+          </div>
+        </Card>
+      ) : (
+        <div className="entity-grid">
+          {products.map((product) => (
+            <article key={product._id || product.productId} className="entity-card">
+              <div className="entity-card-media">
+                {product.imageUrl ? (
+                  <img
+                    src={resolveMediaUrl(product.imageUrl)}
+                    alt={product.productName}
+                  />
+                ) : (
+                  <div className="entity-card-media-placeholder">
+                    <FeedProductsIcon size={28} />
+                    <span>No Image Uploaded</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="entity-card-body">
+                <div className="entity-card-top">
+                  <span className="id-badge">{product.productId}</span>
+                  <StatusBadge tone="success" label="Approved" />
+                </div>
+
+                <h3 className="entity-card-title">{product.productName}</h3>
+
+                <ul className="entity-card-meta-list">
+                  <li className="entity-card-meta-item">
+                    <span className="entity-card-meta-label">Brand</span>
+                    <span className="entity-card-meta-value">{product.productBrand}</span>
+                  </li>
+                  <li className="entity-card-meta-item">
+                    <span className="entity-card-meta-label">Number of Cages</span>
+                    <span className="entity-card-meta-value">{product.numberOfCages}</span>
+                  </li>
+                  <li className="entity-card-meta-item">
+                    <span className="entity-card-meta-label">Price</span>
+                    <span className="entity-card-meta-value">
+                      ₹{Number(product.price || 0).toLocaleString()}
+                    </span>
+                  </li>
+                </ul>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
