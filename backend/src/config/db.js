@@ -1,6 +1,8 @@
 import mongoose from 'mongoose';
 import env from './env.js';
+import dns from "node:dns";
 
+dns.setServers(["8.8.8.8", "8.8.4.4"]);
 const READY_STATE_LABELS = {
   0: 'disconnected',
   1: 'connected',
