@@ -1,6 +1,22 @@
 import mongoose from 'mongoose';
 import { generateEntityId } from '../utils/idGenerator.js';
 
+const imageStorageSchema = new mongoose.Schema(
+  {
+    provider: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    publicId: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+  },
+  { _id: false }
+);
+
 const medicineSchema = new mongoose.Schema(
   {
     medicineId: {
@@ -13,24 +29,28 @@ const medicineSchema = new mongoose.Schema(
     },
     medicineName: {
       type: String,
-      required: [true, 'Medicine name is required'],
       trim: true,
       maxlength: [150, 'Medicine name cannot exceed 150 characters'],
+      default: '',
     },
     brandName: {
       type: String,
-      required: [true, 'Medicine brand name is required'],
       trim: true,
       maxlength: [150, 'Brand name cannot exceed 150 characters'],
+      default: '',
     },
     expiryDate: {
       type: Date,
-      required: [true, 'Expiry date is required'],
+      default: null,
+    },
+    manufacturingDate: {
+      type: Date,
+      default: null,
     },
     cost: {
       type: Number,
-      required: [true, 'Cost is required'],
       min: [0, 'Cost cannot be negative'],
+      default: null,
     },
     orderNumber: {
       type: String,
@@ -49,12 +69,20 @@ const medicineSchema = new mongoose.Schema(
       type: String,
       trim: true,
       maxlength: [100, 'Medicine type cannot exceed 100 characters'],
-      default: 'General',
+      default: '',
     },
     imageUrl: {
       type: String,
       trim: true,
       default: '',
+      validate: {
+        validator: (v) => !v || !v.startsWith('data:'),
+        message: 'Raw base64 data URLs cannot be stored directly in MongoDB',
+      },
+    },
+    imageStorage: {
+      type: imageStorageSchema,
+      default: undefined,
     },
     createdAt: {
       type: Date,

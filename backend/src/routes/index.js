@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import healthRoutes from './healthRoutes.js';
 import dashboardRoutes from './dashboardRoutes.js';
-import doctorRoutes from './doctorRoutes.js';
+import milkProductRoutes from './milkProductRoutes.js';
 import farmerRoutes from './farmerRoutes.js';
 import animalRoutes from './animalRoutes.js';
 import medicineRoutes from './medicineRoutes.js';
@@ -13,10 +13,11 @@ const router = Router();
 
 router.use('/health', healthRoutes);
 router.use('/dashboard', dashboardRoutes);
-router.use('/doctors', doctorRoutes);
+router.use('/milk-products', milkProductRoutes);
 router.use('/farmers', farmerRoutes);
 router.use('/animals', animalRoutes);
 router.use('/medicines', medicineRoutes);
+router.use('/cow-products', feedProductRoutes);
 router.use('/feed-products', feedProductRoutes);
 router.use('/updates', updateRoutes);
 router.use('/uploads', uploadRoutes);

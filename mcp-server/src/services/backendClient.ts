@@ -13,19 +13,20 @@ export interface BackendHealthResponse {
 
 export interface DashboardStats {
   registeredFarmers: number;
-  totalDoctors: number;
   animalsTreated: number;
   registeredVillages: number;
   totalAnimals: number;
 }
 
-export interface DoctorRecord {
-  doctorId: string;
-  doctorName: string;
-  phoneNumber: string;
-  professionalDetails?: string;
+export interface MilkProductRecord {
+  productId: string;
+  productName: string;
+  manufacturingDate?: string | null;
+  expiryDate?: string | null;
+  price?: number | null;
   imageUrl?: string;
-  registrationDate?: string;
+  imageStorage?: ImageStorageMeta;
+  createdAt?: string;
 }
 
 export interface FarmerRecord {
@@ -52,7 +53,53 @@ export interface AnimalRecord {
   registrationDate?: string;
 }
 
-export type UpdateCategory = 'doctor' | 'farmer' | 'animal' | 'medicine' | 'feed_product';
+export interface MedicineRecord {
+  medicineId: string;
+  medicineName: string;
+  brandName: string;
+  expiryDate?: string | null;
+  manufacturingDate?: string | null;
+  cost?: number | null;
+  orderNumber: string;
+  description?: string;
+  medicineType?: string;
+  imageUrl?: string;
+  imageStorage?: ImageStorageMeta;
+  createdAt?: string;
+}
+
+export interface FeedProductRecord {
+  productId: string;
+  productName: string;
+  productBrand: string;
+  numberOfCages?: number | null;
+  numberOfKgs?: number | null;
+  price?: number | null;
+  weight?: string;
+  manufacturingDate?: string | null;
+  expiryDate?: string | null;
+  productType?: string;
+  description?: string;
+  imageUrl?: string;
+  imageStorage?: ImageStorageMeta;
+  createdAt?: string;
+}
+
+export interface ImageStorageMeta {
+  provider: string;
+  publicId: string;
+}
+
+export interface UploadedImageResult {
+  filename: string;
+  imageUrl: string;
+  storageProvider: string;
+  storagePublicId: string;
+  mimetype: string;
+  size: number;
+}
+
+export type UpdateCategory = 'milk_product' | 'farmer' | 'animal' | 'medicine' | 'feed_product';
 
 export interface PendingUpdateRecord {
   updateId: string;
@@ -60,6 +107,7 @@ export interface PendingUpdateRecord {
   generatedId: string;
   payload: Record<string, unknown>;
   imageUrl?: string;
+  imageStorage?: ImageStorageMeta;
   status: 'pending' | 'processing' | 'approved' | 'cancelled';
   source: string;
   createdAt?: string;
@@ -96,12 +144,19 @@ export function extractBackendErrorMessage(error: unknown): string {
 export class BackendClient {
   private readonly http: AxiosInstance;
   public readonly baseUrl: string;
+  private readonly uploadTimeoutMs: number;
 
-  constructor(baseUrl: string = env.backendApiUrl) {
+  constructor(
+    baseUrl: string = env.backendApiUrl,
+    options?: {
+      uploadTimeoutMs?: number;
+    }
+  ) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
+    this.uploadTimeoutMs = options?.uploadTimeoutMs ?? 15000;
     this.http = axios.create({
       baseURL: this.baseUrl,
-      timeout: 8000,
+      timeout: 15000,
       headers: {
         'Content-Type': 'application/json',
       },
@@ -122,37 +177,76 @@ export class BackendClient {
     return response.data.data;
   }
 
+  async uploadImage(
+    buffer: Buffer,
+    filename: string,
+    mimeType: string,
+    timeoutMs: number = this.uploadTimeoutMs
+  ): Promise<UploadedImageResult> {
+    const formData = new FormData();
+    const bytes = new Uint8Array(buffer);
+    const blob = new Blob([bytes], { type: mimeType });
+    formData.append('image', blob, filename);
+
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}/uploads`, {
+        method: 'POST',
+        body: formData,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        (error.name === 'TimeoutError' || error.name === 'AbortError')
+      ) {
+        throw new Error(`Backend image upload timed out after ${timeoutMs}ms`);
+      }
+      throw error;
+    }
+
+    const parsed = (await response.json().catch(() => ({}))) as {
+      message?: string;
+      data?: UploadedImageResult;
+    };
+
+    if (!response.ok || !parsed.data?.imageUrl) {
+      throw new Error(parsed.message || `Backend image upload failed with status ${response.status}`);
+    }
+
+    return parsed.data;
+  }
+
   async createPendingUpdate(
     category: UpdateCategory,
-    payload: Record<string, unknown>
+    payload: Record<string, unknown>,
+    imageMeta?: { imageUrl?: string; imageStorage?: ImageStorageMeta }
   ): Promise<ApiResponse<PendingUpdateRecord>> {
     const response = await this.http.post<ApiResponse<PendingUpdateRecord>>('/updates', {
       category,
       payload,
+      ...(imageMeta?.imageUrl ? { imageUrl: imageMeta.imageUrl } : {}),
+      ...(imageMeta?.imageStorage ? { imageStorage: imageMeta.imageStorage } : {}),
       source: 'mcp',
     });
     return response.data;
   }
 
-  // Doctors
-  async updateDoctor(
-    doctorId: string,
-    payload: {
-      doctorName?: string;
-      phoneNumber?: string;
-      professionalDetails?: string;
-    }
-  ): Promise<ApiResponse<DoctorRecord>> {
-    const response = await this.http.put<ApiResponse<DoctorRecord>>(
-      `/doctors/${encodeURIComponent(doctorId)}`,
-      payload
-    );
+  // Milk Products
+  async listMilkProducts(search?: string): Promise<ApiResponse<MilkProductRecord[]>> {
+    const response = await this.http.get<ApiResponse<MilkProductRecord[]>>('/milk-products', {
+      params: search ? { search } : undefined,
+    });
     return response.data;
   }
 
-  async deleteDoctor(doctorId: string): Promise<ApiResponse<DoctorRecord>> {
-    const response = await this.http.delete<ApiResponse<DoctorRecord>>(
-      `/doctors/${encodeURIComponent(doctorId)}`
+  async updateMilkProduct(
+    productId: string,
+    payload: Record<string, unknown>
+  ): Promise<ApiResponse<MilkProductRecord>> {
+    const response = await this.http.put<ApiResponse<MilkProductRecord>>(
+      `/milk-products/${encodeURIComponent(productId)}`,
+      payload
     );
     return response.data;
   }
@@ -212,6 +306,44 @@ export class BackendClient {
   async deleteAnimal(animalId: string): Promise<ApiResponse<AnimalRecord>> {
     const response = await this.http.delete<ApiResponse<AnimalRecord>>(
       `/animals/${encodeURIComponent(animalId)}`
+    );
+    return response.data;
+  }
+
+  // Medicines
+  async listMedicines(search?: string): Promise<ApiResponse<MedicineRecord[]>> {
+    const response = await this.http.get<ApiResponse<MedicineRecord[]>>('/medicines', {
+      params: search ? { search } : undefined,
+    });
+    return response.data;
+  }
+
+  async updateMedicine(
+    medicineId: string,
+    payload: Record<string, unknown>
+  ): Promise<ApiResponse<MedicineRecord>> {
+    const response = await this.http.put<ApiResponse<MedicineRecord>>(
+      `/medicines/${encodeURIComponent(medicineId)}`,
+      payload
+    );
+    return response.data;
+  }
+
+  // Feed & Products
+  async listFeedProducts(search?: string): Promise<ApiResponse<FeedProductRecord[]>> {
+    const response = await this.http.get<ApiResponse<FeedProductRecord[]>>('/feed-products', {
+      params: search ? { search } : undefined,
+    });
+    return response.data;
+  }
+
+  async updateFeedProduct(
+    productId: string,
+    payload: Record<string, unknown>
+  ): Promise<ApiResponse<FeedProductRecord>> {
+    const response = await this.http.put<ApiResponse<FeedProductRecord>>(
+      `/feed-products/${encodeURIComponent(productId)}`,
+      payload
     );
     return response.data;
   }

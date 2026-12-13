@@ -2,16 +2,16 @@ import { NavLink } from 'react-router-dom';
 import BrandLogo from '../common/BrandLogo.jsx';
 import {
   HomeIcon,
-  DoctorsIcon,
+  MilkProductsIcon,
   MedicinesIcon,
   FeedProductsIcon,
 } from '../common/Icons.jsx';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', icon: HomeIcon, end: true },
-  { to: '/doctors', label: 'Doctors', icon: DoctorsIcon, end: false },
+  { to: '/milk-products', label: 'Milk Products', icon: MilkProductsIcon, end: false },
   { to: '/medicines', label: 'Medicines', icon: MedicinesIcon, end: false },
-  { to: '/feed-products', label: 'Feed & Products', icon: FeedProductsIcon, end: false },
+  { to: '/cow-products', label: 'Cow Products', icon: FeedProductsIcon, end: false },
 ];
 
 export default function Sidebar({ isOpen, onClose }) {

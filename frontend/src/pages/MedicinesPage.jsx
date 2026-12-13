@@ -11,6 +11,11 @@ function formatDate(dateValue) {
   return date.toLocaleDateString();
 }
 
+function formatPrice(cost) {
+  if (cost === null || cost === undefined || cost === '') return '—';
+  return `₹${Number(cost).toLocaleString()}`;
+}
+
 export default function MedicinesPage() {
   const [medicines, setMedicines] = useState([]);
   const [search, setSearch] = useState('');
@@ -123,7 +128,7 @@ export default function MedicinesPage() {
                 {med.imageUrl ? (
                   <img
                     src={resolveMediaUrl(med.imageUrl)}
-                    alt={med.medicineName}
+                    alt={med.medicineName || 'Medicine'}
                   />
                 ) : (
                   <div className="entity-card-media-placeholder">
@@ -139,21 +144,25 @@ export default function MedicinesPage() {
                   <StatusBadge tone="success" label="Approved" />
                 </div>
 
-                <h3 className="entity-card-title">{med.medicineName}</h3>
+                <h3 className="entity-card-title">{med.medicineName || 'Unnamed Medicine'}</h3>
 
                 <ul className="entity-card-meta-list">
                   <li className="entity-card-meta-item">
                     <span className="entity-card-meta-label">Brand Name</span>
-                    <span className="entity-card-meta-value">{med.brandName}</span>
+                    <span className="entity-card-meta-value">{med.brandName || '—'}</span>
+                  </li>
+                  <li className="entity-card-meta-item">
+                    <span className="entity-card-meta-label">Price</span>
+                    <span className="entity-card-meta-value">{formatPrice(med.cost)}</span>
                   </li>
                   <li className="entity-card-meta-item">
                     <span className="entity-card-meta-label">Expiry Date</span>
                     <span className="entity-card-meta-value">{formatDate(med.expiryDate)}</span>
                   </li>
                   <li className="entity-card-meta-item">
-                    <span className="entity-card-meta-label">Cost</span>
+                    <span className="entity-card-meta-label">Manufacturing Date</span>
                     <span className="entity-card-meta-value">
-                      ₹{Number(med.cost || 0).toLocaleString()}
+                      {formatDate(med.manufacturingDate)}
                     </span>
                   </li>
                 </ul>

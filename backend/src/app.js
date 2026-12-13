@@ -9,7 +9,7 @@ const app = express();
 
 const allowedOrigins = env.corsOrigin
   .split(',')
-  .map((origin) => origin.trim())
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
 app.use(

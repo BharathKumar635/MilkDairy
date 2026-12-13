@@ -30,8 +30,10 @@ export async function fetchDashboardStats() {
   return response.data.data;
 }
 
-export async function fetchDoctors() {
-  const response = await apiClient.get('/doctors');
+export async function fetchMilkProducts(search = '') {
+  const response = await apiClient.get('/milk-products', {
+    params: search.trim() ? { search: search.trim() } : undefined,
+  });
   return response.data.data;
 }
 
@@ -43,7 +45,7 @@ export async function fetchMedicines(search = '') {
 }
 
 export async function fetchFeedProducts() {
-  const response = await apiClient.get('/feed-products');
+  const response = await apiClient.get('/cow-products');
   return response.data.data;
 }
 

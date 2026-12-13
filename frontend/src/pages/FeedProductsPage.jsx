@@ -4,6 +4,17 @@ import StatusBadge from '../components/common/StatusBadge.jsx';
 import { FeedProductsIcon } from '../components/common/Icons.jsx';
 import { fetchFeedProducts, resolveMediaUrl } from '../services/api.js';
 
+function formatPrice(price) {
+  if (price === null || price === undefined || price === '') return '—';
+  return `₹${Number(price).toLocaleString()}`;
+}
+
+function formatDate(value) {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? '—' : parsed.toLocaleDateString();
+}
+
 export default function FeedProductsPage() {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -16,7 +27,7 @@ export default function FeedProductsPage() {
       const data = await fetchFeedProducts();
       setProducts(Array.isArray(data) ? data : []);
     } catch (err) {
-      setError(err.response?.data?.message || err.message || 'Unable to load feed & products.');
+      setError(err.response?.data?.message || err.message || 'Unable to load cow products.');
     } finally {
       setLoading(false);
     }
@@ -30,9 +41,9 @@ export default function FeedProductsPage() {
     <div>
       <div className="page-header page-header-row">
         <div>
-          <h2 className="page-heading">Approved Feed &amp; Products</h2>
+          <h2 className="page-heading">Approved Cow Products</h2>
           <p className="page-subheading">
-            Dairy feed and supplement products approved by the owner.
+            Cow feed, supplements, and cattle products approved by the owner.
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -53,7 +64,7 @@ export default function FeedProductsPage() {
 
       {error && (
         <div className="alert-banner alert-banner--error" role="alert">
-          <span>Could not load feed &amp; products: {error}</span>
+          <span>Could not load cow products: {error}</span>
           <button type="button" className="btn btn-secondary btn-sm" onClick={loadProducts}>
             Retry
           </button>
@@ -63,15 +74,15 @@ export default function FeedProductsPage() {
       {loading ? (
         <Card>
           <div className="empty-state">
-            <p className="empty-state-text">Loading approved feed &amp; products...</p>
+            <p className="empty-state-text">Loading approved cow products...</p>
           </div>
         </Card>
       ) : products.length === 0 ? (
         <Card>
           <div className="empty-state">
-            <p className="empty-state-title">No approved feed &amp; products yet</p>
+            <p className="empty-state-title">No approved cow products yet</p>
             <p className="empty-state-text">
-              Feed &amp; products submitted by Claude appear in Updates and move here after owner approval.
+              Cow products submitted by Claude appear in Updates and move here after owner approval.
             </p>
           </div>
         </Card>
@@ -83,7 +94,7 @@ export default function FeedProductsPage() {
                 {product.imageUrl ? (
                   <img
                     src={resolveMediaUrl(product.imageUrl)}
-                    alt={product.productName}
+                    alt={product.productName || 'Product'}
                   />
                 ) : (
                   <div className="entity-card-media-placeholder">
@@ -99,21 +110,43 @@ export default function FeedProductsPage() {
                   <StatusBadge tone="success" label="Approved" />
                 </div>
 
-                <h3 className="entity-card-title">{product.productName}</h3>
+                <h3 className="entity-card-title">{product.productName || 'Unnamed Product'}</h3>
 
                 <ul className="entity-card-meta-list">
                   <li className="entity-card-meta-item">
-                    <span className="entity-card-meta-label">Brand</span>
-                    <span className="entity-card-meta-value">{product.productBrand}</span>
-                  </li>
-                  <li className="entity-card-meta-item">
-                    <span className="entity-card-meta-label">Number of Cages</span>
-                    <span className="entity-card-meta-value">{product.numberOfCages}</span>
+                    <span className="entity-card-meta-label">Brand Name</span>
+                    <span className="entity-card-meta-value">{product.productBrand || '—'}</span>
                   </li>
                   <li className="entity-card-meta-item">
                     <span className="entity-card-meta-label">Price</span>
+                    <span className="entity-card-meta-value">{formatPrice(product.price)}</span>
+                  </li>
+                  <li className="entity-card-meta-item">
+                    <span className="entity-card-meta-label">Weight</span>
+                    <span className="entity-card-meta-value">{product.weight || '—'}</span>
+                  </li>
+                  <li className="entity-card-meta-item">
+                    <span className="entity-card-meta-label">Number of KGs</span>
                     <span className="entity-card-meta-value">
-                      ₹{Number(product.price || 0).toLocaleString()}
+                      {product.numberOfKgs !== null && product.numberOfKgs !== undefined
+                        ? `${product.numberOfKgs} kg`
+                        : '—'}
+                    </span>
+                  </li>
+                  <li className="entity-card-meta-item">
+                    <span className="entity-card-meta-label">Manufacturing Date (MFD)</span>
+                    <span className="entity-card-meta-value">{formatDate(product.manufacturingDate)}</span>
+                  </li>
+                  <li className="entity-card-meta-item">
+                    <span className="entity-card-meta-label">Expiry Date (EXP)</span>
+                    <span className="entity-card-meta-value">{formatDate(product.expiryDate)}</span>
+                  </li>
+                  <li className="entity-card-meta-item">
+                    <span className="entity-card-meta-label">Number of Cages</span>
+                    <span className="entity-card-meta-value">
+                      {product.numberOfCages !== null && product.numberOfCages !== undefined
+                        ? product.numberOfCages
+                        : '—'}
                     </span>
                   </li>
                 </ul>

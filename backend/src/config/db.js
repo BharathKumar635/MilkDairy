@@ -1,14 +1,34 @@
 import mongoose from 'mongoose';
 import env from './env.js';
-import dns from "node:dns";
+import dns from 'node:dns';
 
-dns.setServers(["8.8.8.8", "8.8.4.4"]);
+dns.setServers(['8.8.8.8', '8.8.4.4']);
+
 const READY_STATE_LABELS = {
   0: 'disconnected',
   1: 'connected',
   2: 'connecting',
   3: 'disconnecting',
 };
+
+let listenersRegistered = false;
+
+function registerConnectionListeners() {
+  if (listenersRegistered) return;
+  listenersRegistered = true;
+
+  mongoose.connection.on('disconnected', () => {
+    console.warn('[Database] MongoDB connection lost (disconnected).');
+  });
+
+  mongoose.connection.on('reconnected', () => {
+    console.log(`[Database] MongoDB reconnected: ${mongoose.connection.name}`);
+  });
+
+  mongoose.connection.on('error', (error) => {
+    console.error(`[Database] MongoDB connection error: ${error.message}`);
+  });
+}
 
 function isPlaceholderUri(uri) {
   return !uri || uri.includes('<username>') || uri.includes('<password>') || uri.includes('<cluster-url>');
@@ -19,6 +39,8 @@ export async function connectDatabase() {
     console.warn('[Database] MONGODB_URI is not configured with real credentials. Running without an active DB connection.');
     return { connected: false, status: 'not_configured', dbName: env.dbName };
   }
+
+  registerConnectionListeners();
 
   try {
     await mongoose.connect(env.mongodbUri, {

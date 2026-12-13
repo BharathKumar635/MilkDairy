@@ -1,6 +1,22 @@
 import mongoose from 'mongoose';
 import { generateEntityId } from '../utils/idGenerator.js';
 
+const imageStorageSchema = new mongoose.Schema(
+  {
+    provider: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    publicId: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+  },
+  { _id: false }
+);
+
 const feedAndSupplementSchema = new mongoose.Schema(
   {
     productId: {
@@ -13,32 +29,51 @@ const feedAndSupplementSchema = new mongoose.Schema(
     },
     productName: {
       type: String,
-      required: [true, 'Product name is required'],
       trim: true,
       maxlength: [150, 'Product name cannot exceed 150 characters'],
+      default: '',
     },
     productBrand: {
       type: String,
-      required: [true, 'Product brand is required'],
       trim: true,
       maxlength: [150, 'Product brand cannot exceed 150 characters'],
+      default: '',
     },
     numberOfCages: {
       type: Number,
-      required: [true, 'Number of cages is required'],
       min: [0, 'Number of cages cannot be negative'],
+      default: null,
+    },
+    numberOfKgs: {
+      type: Number,
+      min: [0, 'Number of KGs cannot be negative'],
+      default: null,
     },
     price: {
       type: Number,
-      required: [true, 'Price is required'],
       min: [0, 'Price cannot be negative'],
+      default: null,
+    },
+    weight: {
+      type: String,
+      trim: true,
+      maxlength: [80, 'Product weight cannot exceed 80 characters'],
+      default: '',
+    },
+    manufacturingDate: {
+      type: Date,
+      default: null,
+    },
+    expiryDate: {
+      type: Date,
+      default: null,
     },
     productType: {
       type: String,
-      default: 'Feed',
+      default: '',
       enum: {
-        values: ['Feed', 'Supplement'],
-        message: 'Product type must be Feed or Supplement',
+        values: ['Feed', 'Supplement', ''],
+        message: 'Product type must be Feed, Supplement, or empty',
       },
     },
     description: {
@@ -51,6 +86,14 @@ const feedAndSupplementSchema = new mongoose.Schema(
       type: String,
       trim: true,
       default: '',
+      validate: {
+        validator: (v) => !v || !v.startsWith('data:'),
+        message: 'Raw base64 data URLs cannot be stored directly in MongoDB',
+      },
+    },
+    imageStorage: {
+      type: imageStorageSchema,
+      default: undefined,
     },
     createdAt: {
       type: Date,

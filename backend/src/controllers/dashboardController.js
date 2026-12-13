@@ -1,12 +1,11 @@
 import mongoose from 'mongoose';
-import { Farmer, Doctor, Animal, TreatmentRecord } from '../models/index.js';
+import { Farmer, Animal, TreatmentRecord } from '../models/index.js';
 import { AppError } from '../middleware/errorHandler.js';
 
 export async function computeDashboardStats() {
-  const [farmerIds, totalDoctors, treatedAnimalIds, farmerVillages, animalVillages, animalIds] =
+  const [farmerIds, treatedAnimalIds, farmerVillages, animalVillages, animalIds] =
     await Promise.all([
       Farmer.distinct('farmerId'),
-      Doctor.countDocuments(),
       TreatmentRecord.distinct('animalId'),
       Farmer.distinct('village'),
       Animal.distinct('village'),
@@ -33,7 +32,6 @@ export async function computeDashboardStats() {
 
   return {
     registeredFarmers: uniqueFarmerIds.size,
-    totalDoctors: Number(totalDoctors) || 0,
     animalsTreated: uniqueTreatedAnimals.size,
     registeredVillages: uniqueVillages.size,
     totalAnimals: uniqueAnimalIds.size,

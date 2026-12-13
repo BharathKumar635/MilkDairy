@@ -6,9 +6,10 @@ import { fetchPendingUpdates } from '../../services/api.js';
 
 const ROUTE_TITLES = {
   '/': 'Home',
-  '/doctors': 'Doctors',
+  '/milk-products': 'Milk Products',
   '/medicines': 'Medicines',
-  '/feed-products': 'Feed & Products',
+  '/cow-products': 'Cow Products',
+  '/feed-products': 'Cow Products',
   '/updates': 'Updates',
 };
 

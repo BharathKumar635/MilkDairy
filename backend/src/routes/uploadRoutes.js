@@ -1,44 +1,22 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import crypto from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { Router } from 'express';
 import multer from 'multer';
 import { AppError } from '../middleware/errorHandler.js';
+import {
+  ALLOWED_IMAGE_MIME_TYPES,
+  MAX_IMAGE_SIZE_BYTES,
+  UPLOADS_DIR,
+  persistUploadedImage,
+} from '../services/imageStorageService.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-export const UPLOADS_DIR = path.resolve(__dirname, '../../uploads');
-
-fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-
-const ALLOWED_MIME_TYPES = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/gif',
-]);
-
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => {
-    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-    cb(null, UPLOADS_DIR);
-  },
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase() || '.png';
-    const safeExt = ['.jpg', '.jpeg', '.png', '.webp', '.gif'].includes(ext) ? ext : '.png';
-    const uniqueName = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${safeExt}`;
-    cb(null, uniqueName);
-  },
-});
+export { UPLOADS_DIR };
 
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: {
-    fileSize: 5 * 1024 * 1024,
+    fileSize: MAX_IMAGE_SIZE_BYTES,
   },
   fileFilter: (_req, file, cb) => {
-    if (!ALLOWED_MIME_TYPES.has(file.mimetype)) {
+    if (!ALLOWED_IMAGE_MIME_TYPES.has(file.mimetype)) {
       cb(new AppError('Only JPEG, PNG, WebP, or GIF images are allowed', 400));
       return;
     }
@@ -49,7 +27,7 @@ const upload = multer({
 const router = Router();
 
 router.post('/', (req, res, next) => {
-  upload.single('image')(req, res, (err) => {
+  upload.single('image')(req, res, async (err) => {
     if (err) {
       if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
         next(new AppError('Image file size cannot exceed 5 MB', 400));
@@ -64,16 +42,21 @@ router.post('/', (req, res, next) => {
       return;
     }
 
-    res.status(201).json({
-      status: 'ok',
-      message: 'Image uploaded successfully',
-      data: {
-        filename: req.file.filename,
-        imageUrl: `/uploads/${req.file.filename}`,
+    try {
+      const stored = await persistUploadedImage({
+        buffer: req.file.buffer,
         mimetype: req.file.mimetype,
-        size: req.file.size,
-      },
-    });
+        originalname: req.file.originalname,
+      });
+
+      res.status(201).json({
+        status: 'ok',
+        message: 'Image uploaded successfully',
+        data: stored,
+      });
+    } catch (storageError) {
+      next(storageError);
+    }
   });
 });
 

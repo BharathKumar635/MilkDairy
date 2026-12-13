@@ -12,18 +12,19 @@ import {
 } from '../services/api.js';
 
 const CATEGORY_LABELS = {
-  doctor: 'Doctor',
+  milk_product: 'Milk Product',
   farmer: 'Farmer',
   animal: 'Animal / Cow',
   medicine: 'Medicine',
-  feed_product: 'Feed & Product',
+  feed_product: 'Cow Product',
 };
 
 const CATEGORY_FIELDS = {
-  doctor: [
-    { key: 'doctorName', label: 'Doctor Name', type: 'text', required: true },
-    { key: 'phoneNumber', label: 'Phone Number', type: 'text', required: true },
-    { key: 'professionalDetails', label: 'Professional Details', type: 'text', required: false },
+  milk_product: [
+    { key: 'productName', label: 'Product Name', type: 'text', required: false, highlightMissing: true },
+    { key: 'manufacturingDate', label: 'Manufacturing Date (MFD)', type: 'date', required: false, highlightMissing: true },
+    { key: 'expiryDate', label: 'Expiry Date (EXP)', type: 'date', required: false, highlightMissing: true },
+    { key: 'price', label: 'Price', type: 'number', required: false, highlightMissing: true },
   ],
   farmer: [
     { key: 'farmerName', label: 'Farmer Name', type: 'text', required: true },
@@ -39,22 +40,31 @@ const CATEGORY_FIELDS = {
     { key: 'village', label: 'Village', type: 'text', required: false },
   ],
   medicine: [
-    { key: 'medicineName', label: 'Medicine Name', type: 'text', required: true },
-    { key: 'brandName', label: 'Medicine Brand Name', type: 'text', required: true },
-    { key: 'expiryDate', label: 'Expiry Date', type: 'date', required: true },
-    { key: 'cost', label: 'Cost', type: 'number', required: true },
+    { key: 'medicineName', label: 'Medicine Name', type: 'text', required: false, highlightMissing: true },
+    { key: 'brandName', label: 'Medicine Brand Name', type: 'text', required: false, highlightMissing: true },
+    { key: 'cost', label: 'Medicine Price', type: 'number', required: false, highlightMissing: true },
+    { key: 'expiryDate', label: 'Expiry Date', type: 'date', required: false, highlightMissing: true },
+    { key: 'manufacturingDate', label: 'Manufacturing Date', type: 'date', required: false, highlightMissing: true },
   ],
   feed_product: [
-    { key: 'productName', label: 'Product Name', type: 'text', required: true },
-    { key: 'productBrand', label: 'Product Brand', type: 'text', required: true },
-    { key: 'numberOfCages', label: 'Number of Cages', type: 'number', required: true },
-    { key: 'price', label: 'Price', type: 'number', required: true },
+    { key: 'productName', label: 'Product Name', type: 'text', required: false, highlightMissing: true },
+    { key: 'productBrand', label: 'Product Brand Name', type: 'text', required: false, highlightMissing: true },
+    { key: 'price', label: 'Product Price', type: 'number', required: false, highlightMissing: true },
+    { key: 'weight', label: 'Product Weight', type: 'text', required: false, highlightMissing: true },
+    { key: 'numberOfKgs', label: 'Number of KGs', type: 'number', required: false, highlightMissing: true },
+    { key: 'manufacturingDate', label: 'Manufacturing Date', type: 'date', required: false, highlightMissing: true },
+    { key: 'expiryDate', label: 'Expiry Date', type: 'date', required: false, highlightMissing: true },
+    { key: 'numberOfCages', label: 'Number of Cages', type: 'number', required: false, highlightMissing: true },
   ],
 };
 
+function isMissingValue(value) {
+  return value === undefined || value === null || String(value).trim() === '';
+}
+
 function toInputValue(key, value) {
   if (value === undefined || value === null) return '';
-  if (key === 'expiryDate') {
+  if (key === 'expiryDate' || key === 'manufacturingDate') {
     const parsed = new Date(value);
     if (!Number.isNaN(parsed.getTime())) {
       return parsed.toISOString().slice(0, 10);
@@ -64,8 +74,8 @@ function toInputValue(key, value) {
 }
 
 function formatDisplayValue(key, value) {
-  if (value === undefined || value === null || value === '') return '—';
-  if (key === 'expiryDate') {
+  if (isMissingValue(value)) return null;
+  if (key === 'expiryDate' || key === 'manufacturingDate') {
     const parsed = new Date(value);
     if (!Number.isNaN(parsed.getTime())) {
       return parsed.toLocaleDateString();
@@ -146,10 +156,16 @@ export default function UpdatesPage() {
     try {
       const uploaded = await uploadImageFile(file);
       const nextUrl = uploaded.imageUrl;
-      await savePendingUpdate(updateId, { imageUrl: nextUrl });
+      const nextStorage = {
+        provider: uploaded.storageProvider || '',
+        publicId: uploaded.storagePublicId || '',
+      };
+      await savePendingUpdate(updateId, { imageUrl: nextUrl, imageStorage: nextStorage });
       setDraftImages((prev) => ({ ...prev, [updateId]: nextUrl }));
       setUpdates((prev) =>
-        prev.map((u) => (u.updateId === updateId ? { ...u, imageUrl: nextUrl } : u))
+        prev.map((u) =>
+          u.updateId === updateId ? { ...u, imageUrl: nextUrl, imageStorage: nextStorage } : u
+        )
       );
       setFeedback(`Image uploaded for ${updateId}. Click Save & Approve when ready.`);
     } catch (err) {
@@ -166,12 +182,32 @@ export default function UpdatesPage() {
       await savePendingUpdate(updateId, { imageUrl: '' });
       setDraftImages((prev) => ({ ...prev, [updateId]: '' }));
       setUpdates((prev) =>
-        prev.map((u) => (u.updateId === updateId ? { ...u, imageUrl: '' } : u))
+        prev.map((u) => (u.updateId === updateId ? { ...u, imageUrl: '', imageStorage: undefined } : u))
       );
     } catch (err) {
       setError(err.response?.data?.message || err.message || 'Unable to remove image.');
     } finally {
       setUploadingId(null);
+    }
+  };
+
+  const handleSaveDraft = async (item) => {
+    const updateId = item.updateId;
+    setProcessingId(updateId);
+    setError(null);
+    setFeedback(null);
+    try {
+      const draft = draftPayloads[updateId];
+      const payloadToSave = draft ? { ...item.payload, ...draft } : item.payload;
+      await savePendingUpdate(updateId, { payload: payloadToSave });
+      setEditingId(null);
+      setFeedback(`Changes saved for pending ${CATEGORY_LABELS[item.category]} (${updateId}).`);
+      await loadUpdates();
+    } catch (err) {
+      const details = err.response?.data?.details?.map((d) => d.message).join(', ');
+      setError(details || err.response?.data?.message || err.message || 'Unable to save draft.');
+    } finally {
+      setProcessingId(null);
     }
   };
 
@@ -224,7 +260,7 @@ export default function UpdatesPage() {
         <div>
           <h2 className="page-heading">Pending Updates &amp; Owner Approval</h2>
           <p className="page-subheading">
-            Review records submitted by Claude via MCP, edit details or add an optional image, then click Save &amp; Approve to make them permanent.
+            Review records submitted by Claude via MCP, complete any missing fields, verify or upload an image, then click Save &amp; Approve to make them permanent.
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -269,7 +305,7 @@ export default function UpdatesPage() {
           <div className="empty-state">
             <p className="empty-state-title">No pending updates</p>
             <p className="empty-state-text">
-              New doctors, farmers, animals, medicines, or feed products created through Claude will appear here for your approval.
+              New milk products, farmers, animals, medicines, or cow products submitted through Claude will appear here for your approval.
             </p>
           </div>
         </Card>
@@ -287,6 +323,10 @@ export default function UpdatesPage() {
                 ? draftImages[item.updateId]
                 : item.imageUrl || '';
 
+            const missingCount = fields.filter(
+              (f) => (f.required || f.highlightMissing) && isMissingValue(item.payload?.[f.key])
+            ).length;
+
             return (
               <article key={item.updateId} className="entity-card">
                 <div className="entity-card-body">
@@ -294,7 +334,15 @@ export default function UpdatesPage() {
                     <span className="id-badge">
                       {CATEGORY_LABELS[item.category] || item.category}
                     </span>
-                    <StatusBadge tone="warning" label="Pending Approval" />
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                      {missingCount > 0 && (
+                        <StatusBadge
+                          tone="warning"
+                          label={`${missingCount} Missing`}
+                        />
+                      )}
+                      <StatusBadge tone="warning" label="Pending Approval" />
+                    </div>
                   </div>
 
                   <div className="entity-card-meta-item">
@@ -304,38 +352,54 @@ export default function UpdatesPage() {
 
                   {isEditing ? (
                     <div className="form-stack">
-                      {fields.map((field) => (
-                        <label key={field.key} className="form-field">
-                          <span className="form-label">
-                            {field.label}
-                            {field.required ? ' *' : ''}
-                          </span>
-                          <input
-                            type={field.type}
-                            className="form-input"
-                            value={activePayload?.[field.key] ?? ''}
-                            onChange={(e) =>
-                              handleFieldChange(item.updateId, field.key, e.target.value)
-                            }
-                          />
-                        </label>
-                      ))}
+                      {fields.map((field) => {
+                        const val = activePayload?.[field.key] ?? '';
+                        const missingNow = isMissingValue(val);
+                        return (
+                          <label key={field.key} className="form-field">
+                            <span className="form-label">
+                              {field.label}
+                              {field.required ? ' *' : ''}
+                              {missingNow && (field.required || field.highlightMissing) && (
+                                <span className="missing-field-tag">Missing</span>
+                              )}
+                            </span>
+                            <input
+                              type={field.type}
+                              className="form-input"
+                              placeholder={`Enter ${field.label.toLowerCase()}`}
+                              value={val}
+                              onChange={(e) =>
+                                handleFieldChange(item.updateId, field.key, e.target.value)
+                              }
+                            />
+                          </label>
+                        );
+                      })}
                     </div>
                   ) : (
                     <ul className="entity-card-meta-list">
-                      {fields.map((field) => (
-                        <li key={field.key} className="entity-card-meta-item">
-                          <span className="entity-card-meta-label">{field.label}</span>
-                          <span className="entity-card-meta-value">
-                            {formatDisplayValue(field.key, item.payload?.[field.key])}
-                          </span>
-                        </li>
-                      ))}
+                      {fields.map((field) => {
+                        const formatted = formatDisplayValue(field.key, item.payload?.[field.key]);
+                        const showMissing = !formatted && (field.required || field.highlightMissing);
+                        return (
+                          <li key={field.key} className="entity-card-meta-item">
+                            <span className="entity-card-meta-label">{field.label}</span>
+                            {showMissing ? (
+                              <span className="missing-field-value">Missing</span>
+                            ) : (
+                              <span className="entity-card-meta-value">{formatted || '—'}</span>
+                            )}
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
 
                   <div className="image-upload-box">
-                    <span className="form-label">Optional Image</span>
+                    <span className="form-label">
+                      {activeImageUrl ? 'Uploaded Image' : 'Optional Image'}
+                    </span>
                     {activeImageUrl && (
                       <div className="image-preview-wrap">
                         <img
@@ -387,14 +451,24 @@ export default function UpdatesPage() {
                     </button>
 
                     {isEditing ? (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        disabled={isBusy}
-                        onClick={cancelEditing}
-                      >
-                        Cancel Edit
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={isBusy}
+                          onClick={() => handleSaveDraft(item)}
+                        >
+                          Save Draft
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={isBusy}
+                          onClick={cancelEditing}
+                        >
+                          Cancel Edit
+                        </button>
+                      </>
                     ) : (
                       <button
                         type="button"

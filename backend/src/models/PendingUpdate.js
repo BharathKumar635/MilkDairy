@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import { generateEntityId } from '../utils/idGenerator.js';
 
-export const UPDATE_CATEGORIES = ['doctor', 'farmer', 'animal', 'medicine', 'feed_product'];
+export const UPDATE_CATEGORIES = ['milk_product', 'farmer', 'animal', 'medicine', 'feed_product'];
 
 const pendingUpdateSchema = new mongoose.Schema(
   {
@@ -18,7 +18,7 @@ const pendingUpdateSchema = new mongoose.Schema(
       required: [true, 'Update category is required'],
       enum: {
         values: UPDATE_CATEGORIES,
-        message: 'Category must be doctor, farmer, animal, medicine, or feed_product',
+        message: 'Category must be milk_product, farmer, animal, medicine, or feed_product',
       },
     },
     generatedId: {
@@ -34,6 +34,18 @@ const pendingUpdateSchema = new mongoose.Schema(
       type: String,
       trim: true,
       default: '',
+      validate: {
+        validator: (v) => !v || !v.startsWith('data:'),
+        message: 'Raw base64 data URLs cannot be stored directly in MongoDB',
+      },
+    },
+    imageStorage: {
+      type: {
+        provider: { type: String, trim: true, default: '' },
+        publicId: { type: String, trim: true, default: '' },
+      },
+      _id: false,
+      default: undefined,
     },
     status: {
       type: String,

@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { BackendClient } from '../services/backendClient.js';
 import { dashboardTools } from './dashboardTools.js';
-import { doctorTools } from './doctorTools.js';
+import { milkProductTools } from './milkProductTools.js';
 import { farmerTools } from './farmerTools.js';
 import { animalTools } from './animalTools.js';
 import { medicineTools } from './medicineTools.js';
@@ -15,7 +15,7 @@ export interface ToolModule {
 
 const toolModules: ToolModule[] = [
   dashboardTools,
-  doctorTools,
+  milkProductTools,
   farmerTools,
   animalTools,
   medicineTools,

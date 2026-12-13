@@ -1,8 +1,15 @@
 import { Router } from 'express';
-import { listMedicines } from '../controllers/medicineController.js';
+import {
+  listMedicines,
+  getMedicineById,
+  updateMedicine,
+} from '../controllers/medicineController.js';
 
 const router = Router();
 
 router.get('/', listMedicines);
+router.get('/:medicineId', getMedicineById);
+router.put('/:medicineId', updateMedicine);
+router.patch('/:medicineId', updateMedicine);
 
 export default router;

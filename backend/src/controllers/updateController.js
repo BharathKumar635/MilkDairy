@@ -1,5 +1,5 @@
 import {
-  Doctor,
+  MilkProduct,
   Farmer,
   Animal,
   Medicine,
@@ -17,36 +17,88 @@ import {
 import { assertDatabaseConnected, escapeRegex } from '../utils/controllerHelpers.js';
 
 function cleanStr(val) {
-  return typeof val === 'string' ? val.trim() : val;
+  if (val === null || val === undefined) return '';
+  return typeof val === 'string' ? val.trim() : String(val).trim();
+}
+
+function parseOptionalNumber(rawVal, fieldName, label, errors) {
+  if (rawVal === undefined || rawVal === null || rawVal === '') {
+    return null;
+  }
+  const num = Number(rawVal);
+  if (Number.isNaN(num) || !Number.isFinite(num) || num < 0) {
+    errors.push({ field: fieldName, message: `${label} must be a valid non-negative number` });
+    return null;
+  }
+  return num;
+}
+
+function parseOptionalDateIso(rawVal, fieldName, label, errors) {
+  const str = cleanStr(rawVal);
+  if (!str) {
+    return null;
+  }
+  const parsed = new Date(str);
+  if (Number.isNaN(parsed.getTime())) {
+    errors.push({ field: fieldName, message: `${label} must be a valid date` });
+    return null;
+  }
+  return parsed.toISOString();
+}
+
+function assertSafeImageUrl(imageUrl) {
+  if (typeof imageUrl === 'string' && imageUrl.trim().startsWith('data:')) {
+    throw new AppError(
+      'Raw base64 data URLs cannot be stored directly; upload images via /api/uploads',
+      400
+    );
+  }
+}
+
+function normalizeImageStorage(rawStorage) {
+  if (!rawStorage || typeof rawStorage !== 'object') {
+    return undefined;
+  }
+  const provider = cleanStr(rawStorage.provider);
+  const publicId = cleanStr(rawStorage.publicId);
+  if (!provider && !publicId) {
+    return undefined;
+  }
+  return { provider, publicId };
 }
 
 function validateCategoryPayload(category, rawPayload = {}) {
   const errors = [];
 
-  if (category === 'doctor') {
-    const doctorName = cleanStr(rawPayload.doctorName) || '';
-    const phoneNumber = cleanStr(rawPayload.phoneNumber) || '';
-    const professionalDetails = cleanStr(rawPayload.professionalDetails) || '';
-
-    if (doctorName.length < 2) {
-      errors.push({ field: 'doctorName', message: 'Doctor name must be at least 2 characters' });
-    }
-    if (!/^[0-9+\-\s()]{7,20}$/.test(phoneNumber)) {
-      errors.push({ field: 'phoneNumber', message: 'Valid doctor phone number is required' });
-    }
+  if (category === 'milk_product') {
+    const productName = cleanStr(rawPayload.productName);
+    const manufacturingDate = parseOptionalDateIso(
+      rawPayload.manufacturingDate,
+      'manufacturingDate',
+      'Manufacturing date',
+      errors
+    );
+    const expiryDate = parseOptionalDateIso(
+      rawPayload.expiryDate,
+      'expiryDate',
+      'Expiry date',
+      errors
+    );
+    const rawPrice = rawPayload.price !== undefined ? rawPayload.price : rawPayload.cost;
+    const price = parseOptionalNumber(rawPrice, 'price', 'Milk product price', errors);
 
     if (errors.length > 0) {
-      throw new AppError('Validation failed for pending doctor', 400, errors);
+      throw new AppError('Validation failed for milk product fields', 400, errors);
     }
 
-    return { doctorName, phoneNumber, professionalDetails };
+    return { productName, manufacturingDate, expiryDate, price };
   }
 
   if (category === 'farmer') {
-    const farmerName = cleanStr(rawPayload.farmerName) || '';
-    const phoneNumber = cleanStr(rawPayload.phoneNumber) || '';
-    const village = cleanStr(rawPayload.village) || '';
-    const address = cleanStr(rawPayload.address) || '';
+    const farmerName = cleanStr(rawPayload.farmerName);
+    const phoneNumber = cleanStr(rawPayload.phoneNumber);
+    const village = cleanStr(rawPayload.village);
+    const address = cleanStr(rawPayload.address);
 
     if (farmerName.length < 2) {
       errors.push({ field: 'farmerName', message: 'Farmer name must be at least 2 characters' });
@@ -66,12 +118,12 @@ function validateCategoryPayload(category, rawPayload = {}) {
   }
 
   if (category === 'animal') {
-    const farmerName = cleanStr(rawPayload.farmerName) || '';
-    const mobileNumber = cleanStr(rawPayload.mobileNumber) || '';
+    const farmerName = cleanStr(rawPayload.farmerName);
+    const mobileNumber = cleanStr(rawPayload.mobileNumber);
     const animalType = cleanStr(rawPayload.animalType) || 'Cow';
-    const animalName = cleanStr(rawPayload.animalName) || '';
-    const breed = cleanStr(rawPayload.breed) || '';
-    const village = cleanStr(rawPayload.village) || '';
+    const animalName = cleanStr(rawPayload.animalName);
+    const breed = cleanStr(rawPayload.breed);
+    const village = cleanStr(rawPayload.village);
     const gender = cleanStr(rawPayload.gender) || undefined;
     const age =
       rawPayload.age !== undefined && rawPayload.age !== '' && rawPayload.age !== null
@@ -111,35 +163,29 @@ function validateCategoryPayload(category, rawPayload = {}) {
   }
 
   if (category === 'medicine') {
-    const medicineName = cleanStr(rawPayload.medicineName) || '';
-    const brandName = cleanStr(rawPayload.brandName) || '';
-    const expiryDateRaw = cleanStr(rawPayload.expiryDate) || '';
-    const cost = Number(rawPayload.cost);
-    const description = cleanStr(rawPayload.description) || '';
-    const medicineType = cleanStr(rawPayload.medicineType) || 'General';
-
-    if (medicineName.length < 2) {
-      errors.push({ field: 'medicineName', message: 'Medicine name is required' });
-    }
-    if (brandName.length < 2) {
-      errors.push({ field: 'brandName', message: 'Medicine brand name is required' });
-    }
-    const parsedDate = new Date(expiryDateRaw);
-    if (!expiryDateRaw || Number.isNaN(parsedDate.getTime())) {
-      errors.push({ field: 'expiryDate', message: 'Valid expiry date is required' });
-    }
-    if (rawPayload.cost === undefined || rawPayload.cost === '' || Number.isNaN(cost) || cost < 0) {
-      errors.push({ field: 'cost', message: 'Valid non-negative cost is required' });
-    }
+    const medicineName = cleanStr(rawPayload.medicineName);
+    const brandName = cleanStr(rawPayload.brandName);
+    const rawCost = rawPayload.cost !== undefined ? rawPayload.cost : rawPayload.price;
+    const cost = parseOptionalNumber(rawCost, 'cost', 'Medicine price', errors);
+    const expiryDate = parseOptionalDateIso(rawPayload.expiryDate, 'expiryDate', 'Expiry date', errors);
+    const manufacturingDate = parseOptionalDateIso(
+      rawPayload.manufacturingDate,
+      'manufacturingDate',
+      'Manufacturing date',
+      errors
+    );
+    const description = cleanStr(rawPayload.description);
+    const medicineType = cleanStr(rawPayload.medicineType);
 
     if (errors.length > 0) {
-      throw new AppError('Validation failed for pending medicine', 400, errors);
+      throw new AppError('Validation failed for medicine fields', 400, errors);
     }
 
     return {
       medicineName,
       brandName,
-      expiryDate: parsedDate.toISOString(),
+      expiryDate,
+      manufacturingDate,
       cost,
       description,
       medicineType,
@@ -147,46 +193,57 @@ function validateCategoryPayload(category, rawPayload = {}) {
   }
 
   if (category === 'feed_product') {
-    const productName = cleanStr(rawPayload.productName) || '';
-    const productBrand = cleanStr(rawPayload.productBrand) || '';
-    const numberOfCages = Number(rawPayload.numberOfCages);
-    const price = Number(rawPayload.price);
-    const productType = cleanStr(rawPayload.productType) || 'Feed';
-    const description = cleanStr(rawPayload.description) || '';
+    const productName = cleanStr(rawPayload.productName);
+    const productBrand = cleanStr(
+      rawPayload.productBrand !== undefined ? rawPayload.productBrand : rawPayload.brandName
+    );
+    const rawPrice = rawPayload.price !== undefined ? rawPayload.price : rawPayload.cost;
+    const price = parseOptionalNumber(rawPrice, 'price', 'Product price', errors);
+    const numberOfKgs = parseOptionalNumber(
+      rawPayload.numberOfKgs,
+      'numberOfKgs',
+      'Number of KGs',
+      errors
+    );
+    const numberOfCages = parseOptionalNumber(
+      rawPayload.numberOfCages,
+      'numberOfCages',
+      'Number of Cages',
+      errors
+    );
+    const weight = cleanStr(rawPayload.weight);
+    const manufacturingDate = parseOptionalDateIso(
+      rawPayload.manufacturingDate,
+      'manufacturingDate',
+      'Manufacturing date',
+      errors
+    );
+    const expiryDate = parseOptionalDateIso(
+      rawPayload.expiryDate,
+      'expiryDate',
+      'Expiry date',
+      errors
+    );
+    const productType = cleanStr(rawPayload.productType);
+    const description = cleanStr(rawPayload.description);
 
-    if (productName.length < 2) {
-      errors.push({ field: 'productName', message: 'Product name is required' });
-    }
-    if (productBrand.length < 2) {
-      errors.push({ field: 'productBrand', message: 'Product brand is required' });
-    }
-    if (
-      rawPayload.numberOfCages === undefined ||
-      rawPayload.numberOfCages === '' ||
-      Number.isNaN(numberOfCages) ||
-      numberOfCages < 0
-    ) {
-      errors.push({
-        field: 'numberOfCages',
-        message: 'Valid non-negative Number of Cages is required',
-      });
-    }
-    if (rawPayload.price === undefined || rawPayload.price === '' || Number.isNaN(price) || price < 0) {
-      errors.push({ field: 'price', message: 'Valid non-negative price is required' });
-    }
-    if (!['Feed', 'Supplement'].includes(productType)) {
+    if (productType && !['Feed', 'Supplement'].includes(productType)) {
       errors.push({ field: 'productType', message: 'Product type must be Feed or Supplement' });
     }
 
     if (errors.length > 0) {
-      throw new AppError('Validation failed for pending feed/product', 400, errors);
+      throw new AppError('Validation failed for product fields', 400, errors);
     }
 
     return {
       productName,
       productBrand,
+      numberOfKgs,
       numberOfCages,
       price,
+      weight,
+      manufacturingDate,
+      expiryDate,
       productType,
       description,
     };
@@ -196,8 +253,8 @@ function validateCategoryPayload(category, rawPayload = {}) {
 }
 
 async function assignGeneratedId(category) {
-  if (category === 'doctor') {
-    return generateUniqueFiveDigitId(Doctor, 'doctorId', PendingUpdate, 'doctor');
+  if (category === 'milk_product') {
+    return generateEntityId('MPD');
   }
   if (category === 'farmer') {
     return generateUniqueFiveDigitId(Farmer, 'farmerId', PendingUpdate, 'farmer');
@@ -214,18 +271,22 @@ async function assignGeneratedId(category) {
   throw new AppError(`Unsupported update category: ${category}`, 400);
 }
 
-async function persistApprovedRecord(pendingDoc, mergedPayload, imageUrl) {
+async function persistApprovedRecord(pendingDoc, mergedPayload, imageUrl, imageStorage) {
   const { category, generatedId } = pendingDoc;
 
-  if (category === 'doctor') {
-    const created = await createWithUniqueFiveDigitId(Doctor, 'doctorId', {
-      doctorId: generatedId,
-      doctorName: mergedPayload.doctorName,
-      phoneNumber: mergedPayload.phoneNumber,
-      professionalDetails: mergedPayload.professionalDetails || '',
+  if (category === 'milk_product') {
+    const created = await MilkProduct.create({
+      productId: generatedId || generateEntityId('MPD'),
+      productName: mergedPayload.productName || '',
+      manufacturingDate: mergedPayload.manufacturingDate
+        ? new Date(mergedPayload.manufacturingDate)
+        : null,
+      expiryDate: mergedPayload.expiryDate ? new Date(mergedPayload.expiryDate) : null,
+      price: mergedPayload.price !== undefined ? mergedPayload.price : null,
       imageUrl,
+      ...(imageStorage ? { imageStorage } : {}),
     });
-    return { entityId: created.doctorId, record: created.toObject() };
+    return { entityId: created.productId, record: created.toObject() };
   }
 
   if (category === 'farmer') {
@@ -269,14 +330,18 @@ async function persistApprovedRecord(pendingDoc, mergedPayload, imageUrl) {
     const orderNumber = await generateUniqueOrderNumber(Medicine);
     const created = await Medicine.create({
       medicineId: generatedId || generateEntityId('MED'),
-      medicineName: mergedPayload.medicineName,
-      brandName: mergedPayload.brandName,
-      expiryDate: new Date(mergedPayload.expiryDate),
-      cost: mergedPayload.cost,
+      medicineName: mergedPayload.medicineName || '',
+      brandName: mergedPayload.brandName || '',
+      expiryDate: mergedPayload.expiryDate ? new Date(mergedPayload.expiryDate) : null,
+      manufacturingDate: mergedPayload.manufacturingDate
+        ? new Date(mergedPayload.manufacturingDate)
+        : null,
+      cost: mergedPayload.cost !== undefined ? mergedPayload.cost : null,
       orderNumber,
       description: mergedPayload.description || '',
-      medicineType: mergedPayload.medicineType || 'General',
+      medicineType: mergedPayload.medicineType || '',
       imageUrl,
+      ...(imageStorage ? { imageStorage } : {}),
     });
     return { entityId: created.medicineId, record: created.toObject() };
   }
@@ -284,13 +349,22 @@ async function persistApprovedRecord(pendingDoc, mergedPayload, imageUrl) {
   if (category === 'feed_product') {
     const created = await FeedAndSupplement.create({
       productId: generatedId || generateEntityId('FSP'),
-      productName: mergedPayload.productName,
-      productBrand: mergedPayload.productBrand,
-      numberOfCages: mergedPayload.numberOfCages,
-      price: mergedPayload.price,
-      productType: mergedPayload.productType || 'Feed',
+      productName: mergedPayload.productName || '',
+      productBrand: mergedPayload.productBrand || '',
+      numberOfKgs:
+        mergedPayload.numberOfKgs !== undefined ? mergedPayload.numberOfKgs : null,
+      numberOfCages:
+        mergedPayload.numberOfCages !== undefined ? mergedPayload.numberOfCages : null,
+      price: mergedPayload.price !== undefined ? mergedPayload.price : null,
+      weight: mergedPayload.weight || '',
+      manufacturingDate: mergedPayload.manufacturingDate
+        ? new Date(mergedPayload.manufacturingDate)
+        : null,
+      expiryDate: mergedPayload.expiryDate ? new Date(mergedPayload.expiryDate) : null,
+      productType: mergedPayload.productType || '',
       description: mergedPayload.description || '',
       imageUrl,
+      ...(imageStorage ? { imageStorage } : {}),
     });
     return { entityId: created.productId, record: created.toObject() };
   }
@@ -329,7 +403,7 @@ export async function createPendingUpdate(req, res, next) {
   try {
     assertDatabaseConnected();
 
-    const { category, payload, imageUrl, source } = req.body || {};
+    const { category, payload, imageUrl, imageStorage, source } = req.body || {};
     if (!UPDATE_CATEGORIES.includes(category)) {
       throw new AppError(
         `Invalid category. Must be one of: ${UPDATE_CATEGORIES.join(', ')}`,
@@ -337,14 +411,18 @@ export async function createPendingUpdate(req, res, next) {
       );
     }
 
+    assertSafeImageUrl(imageUrl);
+
     const validatedPayload = validateCategoryPayload(category, payload || {});
     const generatedId = await assignGeneratedId(category);
+    const normalizedStorage = normalizeImageStorage(imageStorage);
 
     const pending = await PendingUpdate.create({
       category,
       generatedId,
       payload: validatedPayload,
       imageUrl: typeof imageUrl === 'string' ? imageUrl.trim() : '',
+      ...(normalizedStorage ? { imageStorage: normalizedStorage } : {}),
       status: 'pending',
       source: typeof source === 'string' && source.trim() ? source.trim() : 'mcp',
     });
@@ -371,6 +449,8 @@ export async function updatePendingUpdate(req, res, next) {
     }
 
     const body = req.body || {};
+    assertSafeImageUrl(body.imageUrl);
+
     const mergedPayload = body.payload
       ? validateCategoryPayload(existing.category, { ...existing.payload, ...body.payload })
       : existing.payload;
@@ -381,6 +461,12 @@ export async function updatePendingUpdate(req, res, next) {
           ? body.imageUrl.trim()
           : ''
         : existing.imageUrl;
+
+    if (body.imageUrl === '') {
+      existing.imageStorage = undefined;
+    } else if (body.imageStorage !== undefined) {
+      existing.imageStorage = normalizeImageStorage(body.imageStorage);
+    }
 
     existing.payload = mergedPayload;
     existing.imageUrl = nextImageUrl;
@@ -420,6 +506,8 @@ export async function approvePendingUpdate(req, res, next) {
 
     try {
       const body = req.body || {};
+      assertSafeImageUrl(body.imageUrl);
+
       const mergedPayload = validateCategoryPayload(locked.category, {
         ...locked.payload,
         ...(body.payload || {}),
@@ -432,10 +520,23 @@ export async function approvePendingUpdate(req, res, next) {
             : ''
           : locked.imageUrl || '';
 
-      const { entityId, record } = await persistApprovedRecord(locked, mergedPayload, finalImageUrl);
+      const finalImageStorage =
+        finalImageUrl === ''
+          ? undefined
+          : body.imageStorage !== undefined
+          ? normalizeImageStorage(body.imageStorage)
+          : locked.imageStorage;
+
+      const { entityId, record } = await persistApprovedRecord(
+        locked,
+        mergedPayload,
+        finalImageUrl,
+        finalImageStorage
+      );
 
       locked.payload = mergedPayload;
       locked.imageUrl = finalImageUrl;
+      locked.imageStorage = finalImageStorage;
       locked.status = 'approved';
       locked.approvedEntityId = entityId;
       locked.approvedAt = new Date();

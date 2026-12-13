@@ -15,7 +15,7 @@ const env = {
   mongodbUri: process.env.MONGODB_URI || '',
   dbName: process.env.MONGODB_DB_NAME || 'milkdiary',
   mcpServerUrl: process.env.MCP_SERVER_URL || 'http://localhost:4000/mcp',
-  corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+  corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173',
 };
 
 export default env;

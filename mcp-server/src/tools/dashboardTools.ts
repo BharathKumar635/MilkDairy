@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { BackendClient } from '../services/backendClient.js';
 import type { ToolModule } from './index.js';
+import { toolError } from './toolResponse.js';
 
 export const dashboardTools: ToolModule = {
   name: 'dashboard',
@@ -11,7 +12,7 @@ export const dashboardTools: ToolModule = {
       {
         title: 'Get Milk Dairy Dashboard Statistics',
         description:
-          'Fetch live Milk Dairy organization statistics for approved records: registeredFarmers, totalDoctors, animalsTreated, registeredVillages, and totalAnimals.',
+          'Fetch live Milk Dairy organization statistics for approved records: registeredFarmers, animalsTreated, registeredVillages, and totalAnimals.',
       },
       async () => {
         try {
@@ -25,16 +26,7 @@ export const dashboardTools: ToolModule = {
             ],
           };
         } catch (error) {
-          const message = error instanceof Error ? error.message : 'Failed to fetch dashboard stats';
-          return {
-            isError: true,
-            content: [
-              {
-                type: 'text',
-                text: `Error fetching dashboard statistics: ${message}`,
-              },
-            ],
-          };
+          return toolError('fetch dashboard statistics', error);
         }
       }
     );

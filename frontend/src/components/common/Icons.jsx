@@ -7,14 +7,12 @@ export function HomeIcon({ size = 18 }) {
   );
 }
 
-export function DoctorsIcon({ size = 18 }) {
+export function MilkProductsIcon({ size = 18 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4.5 4.5v5a4.5 4.5 0 0 0 9 0v-5" />
-      <path d="M6 4.5h1" />
-      <path d="M11 4.5h1" />
-      <path d="M9 14v3.5a3.5 3.5 0 0 0 7 0V13" />
-      <circle cx="17.5" cy="11" r="2" />
+      <path d="M9 3h6" />
+      <path d="M10 3v3l-3 3.5V19a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V9.5L14 6V3" />
+      <path d="M7 13h10" />
     </svg>
   );
 }
