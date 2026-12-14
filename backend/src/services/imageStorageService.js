@@ -2,6 +2,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
+import env from '../config/env.js';
 import { AppError } from '../middleware/errorHandler.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -15,13 +17,21 @@ export const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/gif',
 ]);
 
-export const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
+export const MAX_IMAGE_SIZE_BYTES = env.maxImageUploadBytes;
 
 const MIME_TO_EXT = {
   'image/jpeg': '.jpg',
   'image/png': '.png',
   'image/webp': '.webp',
   'image/gif': '.gif',
+};
+
+const SHARP_FORMAT_TO_MIME = {
+  jpeg: 'image/jpeg',
+  jpg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
 };
 
 export function detectImageMimeFromBuffer(buffer) {
@@ -41,6 +51,111 @@ export function detectImageMimeFromBuffer(buffer) {
     return 'image/webp';
   }
   return null;
+}
+
+/**
+ * Validate actual image integrity via sharp and optimize oversized images while
+ * preserving visual quality.
+ */
+export async function validateAndProcessImage(buffer, declaredMime = '') {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    throw new AppError('No image data provided', 400);
+  }
+  if (buffer.length > env.maxImageUploadBytes) {
+    throw new AppError(
+      `Image file size cannot exceed ${Math.round(env.maxImageUploadBytes / (1024 * 1024))} MB`,
+      400
+    );
+  }
+
+  const magicMime = detectImageMimeFromBuffer(buffer);
+  if (!magicMime || !ALLOWED_IMAGE_MIME_TYPES.has(magicMime)) {
+    throw new AppError('Only JPEG, PNG, WebP, or GIF images are allowed', 400);
+  }
+
+  let metadata;
+  try {
+    metadata = await sharp(buffer, { failOn: 'error', animated: true }).metadata();
+  } catch {
+    throw new AppError('Invalid or corrupted image file', 400);
+  }
+
+  const decodedMime = SHARP_FORMAT_TO_MIME[String(metadata.format || '').toLowerCase()];
+  if (!decodedMime || !ALLOWED_IMAGE_MIME_TYPES.has(decodedMime)) {
+    throw new AppError('Only JPEG, PNG, WebP, or GIF images are allowed', 400);
+  }
+
+  // Reject explicit text/svg spoofed declarations
+  if (declaredMime && declaredMime.includes('svg')) {
+    throw new AppError('SVG images are not allowed', 400);
+  }
+
+  const maxDim = env.imageMaxDimension;
+  const quality = Math.min(Math.max(env.imageQuality, 50), 95);
+  const width = metadata.width || 0;
+  const height = metadata.height || 0;
+  const needsResize = width > maxDim || height > maxDim;
+  const isAnimatedGif = decodedMime === 'image/gif' && (metadata.pages || 1) > 1;
+  const shouldCompress = needsResize || buffer.length > 512 * 1024;
+
+  if (!shouldCompress || isAnimatedGif) {
+    return {
+      buffer,
+      mimetype: decodedMime,
+      width,
+      height,
+      compressed: false,
+    };
+  }
+
+  let pipeline = sharp(buffer, { failOn: 'error' }).rotate();
+  if (needsResize) {
+    pipeline = pipeline.resize({
+      width: maxDim,
+      height: maxDim,
+      fit: 'inside',
+      withoutEnlargement: true,
+    });
+  }
+
+  let outMime = decodedMime;
+  if (decodedMime === 'image/jpeg') {
+    pipeline = pipeline.jpeg({ quality, mozjpeg: true });
+  } else if (decodedMime === 'image/png') {
+    // Convert very large opaque PNG photos > 1.5 MB to WebP or high-compression PNG
+    if (buffer.length > 1.5 * 1024 * 1024) {
+      pipeline = pipeline.webp({ quality });
+      outMime = 'image/webp';
+    } else {
+      pipeline = pipeline.png({ compressionLevel: 9, palette: true });
+    }
+  } else if (decodedMime === 'image/webp') {
+    pipeline = pipeline.webp({ quality });
+  } else if (decodedMime === 'image/gif') {
+    pipeline = pipeline.webp({ quality });
+    outMime = 'image/webp';
+  }
+
+  const processed = await pipeline.toBuffer({ resolveWithObject: true });
+
+  // Keep original bytes if re-encoding did not resize and didn't reduce size
+  if (!needsResize && processed.data.length >= buffer.length) {
+    return {
+      buffer,
+      mimetype: decodedMime,
+      width,
+      height,
+      compressed: false,
+    };
+  }
+
+  return {
+    buffer: processed.data,
+    mimetype: outMime,
+    width: processed.info.width || width,
+    height: processed.info.height || height,
+    compressed: true,
+  };
 }
 
 export function isCloudinaryConfigured(envObj = process.env) {
@@ -74,6 +189,7 @@ export async function uploadToCloudinary(buffer, mimetype, originalname = 'uploa
     {
       method: 'POST',
       body: formData,
+      signal: AbortSignal.timeout(15000),
     }
   );
 
@@ -97,11 +213,9 @@ export async function uploadToCloudinary(buffer, mimetype, originalname = 'uploa
 
 export async function saveToLocalDisk(buffer, mimetype, originalname = 'upload.png') {
   await fs.mkdir(UPLOADS_DIR, { recursive: true });
-  const extFromName = path.extname(originalname || '').toLowerCase();
-  const safeExt = ['.jpg', '.jpeg', '.png', '.webp', '.gif'].includes(extFromName)
-    ? extFromName
-    : MIME_TO_EXT[mimetype] || '.png';
-  const filename = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${safeExt}`;
+  const safeExt = MIME_TO_EXT[mimetype] || '.png';
+  const base = path.basename(originalname || 'upload', path.extname(originalname || '')).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24);
+  const filename = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${base ? `-${base}` : ''}${safeExt}`;
   const filePath = path.join(UPLOADS_DIR, filename);
 
   await fs.writeFile(filePath, buffer);
@@ -117,21 +231,33 @@ export async function saveToLocalDisk(buffer, mimetype, originalname = 'upload.p
 }
 
 export async function persistUploadedImage({ buffer, mimetype, originalname }) {
-  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
-    throw new AppError('No image data provided', 400);
-  }
-  if (buffer.length > MAX_IMAGE_SIZE_BYTES) {
-    throw new AppError('Image file size cannot exceed 5 MB', 400);
-  }
+  const processed = await validateAndProcessImage(buffer, mimetype);
 
-  const detectedMime = detectImageMimeFromBuffer(buffer);
-  const resolvedMime = detectedMime || mimetype;
-  if (!ALLOWED_IMAGE_MIME_TYPES.has(resolvedMime)) {
-    throw new AppError('Only JPEG, PNG, WebP, or GIF images are allowed', 400);
-  }
+  const stored = isCloudinaryConfigured()
+    ? await uploadToCloudinary(processed.buffer, processed.mimetype, originalname)
+    : await saveToLocalDisk(processed.buffer, processed.mimetype, originalname);
 
-  if (isCloudinaryConfigured()) {
-    return uploadToCloudinary(buffer, resolvedMime, originalname);
+  return {
+    ...stored,
+    width: processed.width,
+    height: processed.height,
+    compressed: processed.compressed,
+  };
+}
+
+export async function deleteLocalUploadFile(imageUrl) {
+  if (!imageUrl || typeof imageUrl !== 'string' || !imageUrl.startsWith('/uploads/')) {
+    return false;
   }
-  return saveToLocalDisk(buffer, resolvedMime, originalname);
+  const safeName = path.basename(imageUrl.slice('/uploads/'.length));
+  if (!safeName || safeName === '.gitkeep') {
+    return false;
+  }
+  const targetPath = path.join(UPLOADS_DIR, safeName);
+  try {
+    await fs.unlink(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
 }

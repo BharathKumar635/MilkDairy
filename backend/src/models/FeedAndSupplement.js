@@ -95,6 +95,11 @@ const feedAndSupplementSchema = new mongoose.Schema(
       type: imageStorageSchema,
       default: undefined,
     },
+    idempotencyKey: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
     createdAt: {
       type: Date,
       required: true,
@@ -110,6 +115,7 @@ const feedAndSupplementSchema = new mongoose.Schema(
 feedAndSupplementSchema.index({ productName: 1 });
 feedAndSupplementSchema.index({ productBrand: 1 });
 feedAndSupplementSchema.index({ productType: 1 });
+feedAndSupplementSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 
 const FeedAndSupplement = mongoose.model(
   'FeedAndSupplement',

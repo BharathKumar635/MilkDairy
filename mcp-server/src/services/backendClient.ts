@@ -97,6 +97,25 @@ export interface UploadedImageResult {
   storagePublicId: string;
   mimetype: string;
   size: number;
+  width?: number;
+  height?: number;
+  compressed?: boolean;
+  sourceUrl?: string;
+  previewBase64?: string;
+  previewMimeType?: string;
+}
+
+export interface ProductSearchMatch {
+  _id?: string;
+  productCategory: 'milk_product' | 'cow_product';
+  productId: string;
+  productName: string;
+  productBrand?: string;
+  weight?: string;
+  price?: number | null;
+  manufacturingDate?: string | null;
+  expiryDate?: string | null;
+  imageUrl?: string;
 }
 
 export type UpdateCategory = 'milk_product' | 'farmer' | 'animal' | 'medicine' | 'feed_product';
@@ -153,10 +172,10 @@ export class BackendClient {
     }
   ) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
-    this.uploadTimeoutMs = options?.uploadTimeoutMs ?? 15000;
+    this.uploadTimeoutMs = options?.uploadTimeoutMs ?? 25000;
     this.http = axios.create({
       baseURL: this.baseUrl,
-      timeout: 15000,
+      timeout: 25000,
       headers: {
         'Content-Type': 'application/json',
       },
@@ -215,6 +234,90 @@ export class BackendClient {
     }
 
     return parsed.data;
+  }
+
+  async uploadImageFromUrl(
+    url: string,
+    returnPreviewBase64: boolean = false,
+    timeoutMs: number = this.uploadTimeoutMs
+  ): Promise<UploadedImageResult> {
+    const response = await this.http.post<ApiResponse<UploadedImageResult>>(
+      '/uploads/from-url',
+      { url, returnPreviewBase64 },
+      { timeout: timeoutMs }
+    );
+    if (!response.data?.data?.imageUrl) {
+      throw new Error('Backend remote image upload failed to return a stored image URL');
+    }
+    return response.data.data;
+  }
+
+  async createProduct(payload: Record<string, unknown>): Promise<
+    ApiResponse<ProductSearchMatch> & {
+      productCategory?: 'milk_product' | 'cow_product';
+      idempotentReplay?: boolean;
+      verifiedPersisted?: boolean;
+    }
+  > {
+    const response = await this.http.post<
+      ApiResponse<ProductSearchMatch> & {
+        productCategory?: 'milk_product' | 'cow_product';
+        idempotentReplay?: boolean;
+        verifiedPersisted?: boolean;
+      }
+    >('/products', payload);
+    return response.data;
+  }
+
+  async findProductById(
+    id: string,
+    category?: 'milk_product' | 'cow_product'
+  ): Promise<ApiResponse<ProductSearchMatch | ProductSearchMatch[]> & { matches?: ProductSearchMatch[] }> {
+    const response = await this.http.get<
+      ApiResponse<ProductSearchMatch | ProductSearchMatch[]> & { matches?: ProductSearchMatch[] }
+    >(`/products/find-by-id/${encodeURIComponent(id)}`, {
+      params: category ? { category } : undefined,
+    });
+    return response.data;
+  }
+
+  async findProductByName(
+    name: string,
+    category?: 'milk_product' | 'cow_product'
+  ): Promise<{
+    status: string;
+    query: string;
+    exactCount: number;
+    partialCount: number;
+    exactMatches: ProductSearchMatch[];
+    partialMatches: ProductSearchMatch[];
+    matches: ProductSearchMatch[];
+  }> {
+    const response = await this.http.get('/products/find-by-name', {
+      params: { name, ...(category ? { category } : {}) },
+    });
+    return response.data;
+  }
+
+  async deleteProduct(
+    id: string,
+    confirm: boolean,
+    productCategory?: 'milk_product' | 'cow_product'
+  ): Promise<{
+    status: string;
+    message: string;
+    deleted: boolean;
+    verifiedDeleted: boolean;
+    productCategory: 'milk_product' | 'cow_product';
+    data: ProductSearchMatch;
+  }> {
+    const response = await this.http.delete(`/products/${encodeURIComponent(id)}`, {
+      data: {
+        confirm,
+        ...(productCategory ? { productCategory } : {}),
+      },
+    });
+    return response.data;
   }
 
   async createPendingUpdate(
@@ -314,6 +417,44 @@ export class BackendClient {
   async listMedicines(search?: string): Promise<ApiResponse<MedicineRecord[]>> {
     const response = await this.http.get<ApiResponse<MedicineRecord[]>>('/medicines', {
       params: search ? { search } : undefined,
+    });
+    return response.data;
+  }
+
+  async findMedicineById(id: string): Promise<ApiResponse<MedicineRecord>> {
+    const response = await this.http.get<ApiResponse<MedicineRecord>>(
+      `/medicines/find-by-id/${encodeURIComponent(id)}`
+    );
+    return response.data;
+  }
+
+  async findMedicineByName(name: string): Promise<{
+    status: string;
+    query: string;
+    exactCount: number;
+    partialCount: number;
+    exactMatches: MedicineRecord[];
+    partialMatches: MedicineRecord[];
+    matches: MedicineRecord[];
+  }> {
+    const response = await this.http.get('/medicines/find-by-name', {
+      params: { name },
+    });
+    return response.data;
+  }
+
+  async deleteMedicine(
+    id: string,
+    confirm: boolean
+  ): Promise<{
+    status: string;
+    message: string;
+    deleted: boolean;
+    verifiedDeleted: boolean;
+    data: MedicineRecord;
+  }> {
+    const response = await this.http.delete(`/medicines/${encodeURIComponent(id)}`, {
+      data: { confirm },
     });
     return response.data;
   }

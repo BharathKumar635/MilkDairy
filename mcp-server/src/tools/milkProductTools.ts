@@ -17,6 +17,8 @@ export const milkProductTools: ToolModule = {
           'Use ONLY for Milk Products (dairy products for consumption such as milk, curd, paneer, ghee, butter, buttermilk — never for veterinary medicines or cow feed/cow products). Inspect the entire packaging/label and extract visible fields: productName, manufacturingDate (MFD), expiryDate (EXP), and price (printed MRP). Ignore ads, batch numbers, barcodes, nutritional tables, and unrelated dates. Do not confuse MFD with EXP or batch numbers with prices. Never invent missing values, never ask follow-up questions, and never block submission when fields are missing (pass null or omit). Pass the original image via imageBase64/imageDataUrl whenever an image was uploaded. Submits to Updates for owner approval.',
         inputSchema: {
           productName: z.string().trim().nullish().describe('Visible milk product name, or null if unreadable'),
+          productBrand: z.string().trim().nullish().describe('Visible or user-provided brand name'),
+          weight: z.string().trim().nullish().describe('Visible net quantity or weight (e.g. "1 litre", "500 g")'),
           manufacturingDate: z
             .string()
             .trim()
@@ -38,6 +40,8 @@ export const milkProductTools: ToolModule = {
 
           const payload = {
             productName: input.productName ?? null,
+            productBrand: input.productBrand ?? null,
+            weight: input.weight ?? null,
             manufacturingDate: input.manufacturingDate ?? null,
             expiryDate: input.expiryDate ?? null,
             price: input.price ?? input.cost ?? null,

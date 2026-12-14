@@ -37,7 +37,7 @@ function sendMethodNotAllowed(_req: Request, res: Response) {
  */
 export function createMcpApp(client: BackendClient = backendClient): Express {
   const app = express();
-  app.use(express.json({ limit: '10mb' }));
+  app.use(express.json({ limit: '16mb' }));
 
   app.get('/health', async (_req: Request, res: Response) => {
     const backendStatus = await client.checkHealth();

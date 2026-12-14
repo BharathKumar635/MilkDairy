@@ -1,13 +1,37 @@
-import { Medicine } from '../models/index.js';
+import mongoose from 'mongoose';
+import {
+  FeedAndSupplement,
+  Medicine,
+  MilkProduct,
+  PendingUpdate,
+  TreatmentRecord,
+} from '../models/index.js';
 import { AppError } from '../middleware/errorHandler.js';
-import { assertDatabaseConnected, escapeRegex } from '../utils/controllerHelpers.js';
+import {
+  assertDatabaseConnected,
+  assertDeleteConfirmed,
+  buildIdFilter,
+  cleanStr,
+  cleanupUnreferencedLocalImage,
+  escapeRegex,
+  parseOptionalDateField,
+  parseOptionalNumberField,
+  resolveImageFieldsFromBody,
+} from '../utils/controllerHelpers.js';
 
 const MEDICINE_FIELDS =
-  'medicineId medicineName brandName expiryDate manufacturingDate cost orderNumber description medicineType imageUrl imageStorage createdAt';
+  '_id medicineId medicineName brandName expiryDate manufacturingDate cost orderNumber description medicineType imageUrl imageStorage createdAt';
 
-function cleanStr(val) {
-  if (val === null || val === undefined) return '';
-  return typeof val === 'string' ? val.trim() : String(val).trim();
+function buildMedicineIdOrOrderFilter(rawId) {
+  const cleanId = cleanStr(rawId);
+  if (!cleanId) {
+    throw new AppError('A valid medicine ID is required', 400);
+  }
+  const orClauses = [{ medicineId: cleanId }, { orderNumber: cleanId }];
+  if (/^[a-f0-9]{24}$/i.test(cleanId) && mongoose.Types.ObjectId.isValid(cleanId)) {
+    orClauses.push({ _id: new mongoose.Types.ObjectId(cleanId) });
+  }
+  return { $or: orClauses };
 }
 
 export async function listMedicines(req, res, next) {
@@ -44,10 +68,13 @@ export async function getMedicineById(req, res, next) {
   try {
     assertDatabaseConnected();
 
-    const medicineId = cleanStr(req.params.medicineId);
-    const medicine = await Medicine.findOne({ medicineId }, MEDICINE_FIELDS).lean();
+    const rawId = cleanStr(req.params.medicineId || req.params.id);
+    const medicine = await Medicine.findOne(
+      buildMedicineIdOrOrderFilter(rawId),
+      MEDICINE_FIELDS
+    ).lean();
     if (!medicine) {
-      throw new AppError(`Medicine with ID '${medicineId}' not found`, 404);
+      throw new AppError(`Medicine with ID '${rawId}' not found`, 404);
     }
 
     res.status(200).json({
@@ -59,11 +86,49 @@ export async function getMedicineById(req, res, next) {
   }
 }
 
+export const findMedicineById = getMedicineById;
+
+export async function findMedicineByName(req, res, next) {
+  try {
+    assertDatabaseConnected();
+
+    const name = cleanStr(req.query?.name);
+    if (!name) {
+      throw new AppError('Medicine name query parameter (?name=) is required', 400);
+    }
+
+    const exactRegex = new RegExp(`^${escapeRegex(name)}$`, 'i');
+    const partialRegex = new RegExp(escapeRegex(name), 'i');
+
+    const [exactMatches, allPartialMatches] = await Promise.all([
+      Medicine.find({ medicineName: exactRegex }, MEDICINE_FIELDS).sort({ createdAt: -1 }).lean(),
+      Medicine.find({ medicineName: partialRegex }, MEDICINE_FIELDS).sort({ createdAt: -1 }).lean(),
+    ]);
+
+    const exactIds = new Set(exactMatches.map((m) => String(m._id || m.medicineId)));
+    const partialMatches = allPartialMatches.filter(
+      (m) => !exactIds.has(String(m._id || m.medicineId))
+    );
+
+    res.status(200).json({
+      status: 'ok',
+      query: name,
+      exactCount: exactMatches.length,
+      partialCount: partialMatches.length,
+      exactMatches,
+      partialMatches,
+      matches: [...exactMatches, ...partialMatches],
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function updateMedicine(req, res, next) {
   try {
     assertDatabaseConnected();
 
-    const medicineId = cleanStr(req.params.medicineId);
+    const rawId = cleanStr(req.params.medicineId);
     const body = req.body || {};
     const updates = {};
     const errors = [];
@@ -74,55 +139,24 @@ export async function updateMedicine(req, res, next) {
     if (body.medicineType !== undefined) updates.medicineType = cleanStr(body.medicineType);
 
     const rawCost = body.cost !== undefined ? body.cost : body.price;
-    if (rawCost !== undefined) {
-      if (rawCost === null || rawCost === '') {
-        updates.cost = null;
-      } else {
-        const num = Number(rawCost);
-        if (Number.isNaN(num) || !Number.isFinite(num) || num < 0) {
-          errors.push({ field: 'cost', message: 'Medicine price must be a non-negative number' });
-        } else {
-          updates.cost = num;
-        }
-      }
-    }
+    const cost = parseOptionalNumberField(rawCost, 'cost', 'Medicine price', errors);
+    if (cost !== undefined) updates.cost = cost;
 
-    for (const [field, label] of [
-      ['expiryDate', 'Expiry date'],
-      ['manufacturingDate', 'Manufacturing date'],
-    ]) {
-      if (body[field] !== undefined) {
-        const raw = cleanStr(body[field]);
-        if (!raw) {
-          updates[field] = null;
-        } else {
-          const parsed = new Date(raw);
-          if (Number.isNaN(parsed.getTime())) {
-            errors.push({ field, message: `${label} must be a valid date` });
-          } else {
-            updates[field] = parsed;
-          }
-        }
-      }
-    }
+    const exp = parseOptionalDateField(body.expiryDate, 'expiryDate', 'Expiry date', errors);
+    if (exp !== undefined) updates.expiryDate = exp;
 
-    if (body.imageUrl !== undefined) {
-      const nextUrl = cleanStr(body.imageUrl);
-      if (nextUrl.startsWith('data:')) {
-        throw new AppError(
-          'Raw base64 data URLs cannot be stored directly; upload images via /api/uploads',
-          400
-        );
-      }
-      updates.imageUrl = nextUrl;
-      if (nextUrl === '') {
-        updates.imageStorage = null;
-      } else if (body.imageStorage && typeof body.imageStorage === 'object') {
-        updates.imageStorage = {
-          provider: cleanStr(body.imageStorage.provider),
-          publicId: cleanStr(body.imageStorage.publicId),
-        };
-      }
+    const mfd = parseOptionalDateField(
+      body.manufacturingDate,
+      'manufacturingDate',
+      'Manufacturing date',
+      errors
+    );
+    if (mfd !== undefined) updates.manufacturingDate = mfd;
+
+    if (body.imageUrl !== undefined || body.sourceImageUrl !== undefined) {
+      const resolved = await resolveImageFieldsFromBody(body);
+      updates.imageUrl = resolved.imageUrl;
+      updates.imageStorage = resolved.imageUrl === '' ? null : resolved.imageStorage;
     }
 
     if (errors.length > 0) {
@@ -134,19 +168,74 @@ export async function updateMedicine(req, res, next) {
     }
 
     const updated = await Medicine.findOneAndUpdate(
-      { medicineId },
+      buildIdFilter('medicineId', rawId),
       { $set: updates },
       { new: true, runValidators: true, projection: MEDICINE_FIELDS }
     ).lean();
 
     if (!updated) {
-      throw new AppError(`Medicine with ID '${medicineId}' not found`, 404);
+      throw new AppError(`Medicine with ID '${rawId}' not found`, 404);
     }
 
     res.status(200).json({
       status: 'ok',
       message: 'Medicine updated successfully',
       data: updated,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function deleteMedicine(req, res, next) {
+  try {
+    assertDatabaseConnected();
+    assertDeleteConfirmed(req);
+
+    const rawId = cleanStr(req.params.medicineId || req.params.id);
+    const existing = await Medicine.findOne(
+      buildMedicineIdOrOrderFilter(rawId),
+      MEDICINE_FIELDS
+    ).lean();
+
+    if (!existing) {
+      throw new AppError(`Medicine with ID '${rawId}' not found`, 404);
+    }
+
+    // Data-integrity check: block deleting a medicine referenced in treatment records
+    const refCount = existing._id
+      ? await TreatmentRecord.countDocuments({ 'prescribedMedicines.medicineId': existing._id })
+      : 0;
+    if (refCount > 0) {
+      throw new AppError(
+        `Cannot delete medicine '${existing.medicineName || existing.medicineId}' because it is referenced in ${refCount} treatment record(s)`,
+        409
+      );
+    }
+
+    await Medicine.deleteOne(
+      existing._id ? { _id: existing._id } : { medicineId: existing.medicineId }
+    );
+    const stillExists = await Medicine.exists(
+      existing._id ? { _id: existing._id } : { medicineId: existing.medicineId }
+    );
+    if (stillExists) {
+      throw new AppError(`Failed to delete medicine '${rawId}'`, 500);
+    }
+
+    await cleanupUnreferencedLocalImage(existing.imageUrl, [
+      Medicine,
+      MilkProduct,
+      FeedAndSupplement,
+      PendingUpdate,
+    ]);
+
+    res.status(200).json({
+      status: 'ok',
+      message: `Medicine '${existing.medicineName || existing.medicineId}' deleted permanently`,
+      deleted: true,
+      verifiedDeleted: true,
+      data: existing,
     });
   } catch (error) {
     next(error);

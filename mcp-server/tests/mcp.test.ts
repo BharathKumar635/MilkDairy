@@ -27,9 +27,17 @@ test('getRegisteredToolNames includes all dashboard, approval-submission, and ex
     'create_medicine',
     'list_medicines',
     'update_medicine',
+    'find_medicine_by_id',
+    'find_medicine_by_name',
+    'delete_medicine',
     'create_feed_product',
     'list_feed_products',
     'update_feed_product',
+    'inspect_image_url',
+    'create_product_with_image',
+    'find_product_by_id',
+    'find_product_by_name',
+    'delete_product',
   ];
 
   for (const name of expected) {
@@ -303,6 +311,7 @@ test('registerTools registers all 6 modules onto McpServer', () => {
     'animals',
     'medicines',
     'feed_products',
+    'product_management',
   ]);
 });
 
@@ -656,5 +665,345 @@ test('Failed or timed-out image upload aborts MCP creation without creating part
   } finally {
     await new Promise<void>((resolve) => mcpServer.close(() => resolve()));
     await new Promise<void>((resolve) => slowBackend.close(() => resolve()));
+  }
+});
+
+test('MCP inspect_image_url, create_product_with_image, and safe delete tools handle URL images, idempotency, confirmation, and ambiguity', async () => {
+  const productsStore = [
+    {
+      _id: '65a000000000000000000001',
+      productCategory: 'milk_product',
+      productId: 'MPD-11111',
+      productName: 'A2 Ghee',
+      productBrand: 'ABC',
+      weight: '1 litre',
+      price: 650,
+      imageUrl: '/uploads/ghee.png',
+      idempotencyKey: 'ghee-key-1',
+    },
+    {
+      _id: '65a000000000000000000002',
+      productCategory: 'milk_product',
+      productId: 'MPD-22222',
+      productName: 'Fresh Paneer',
+      productBrand: 'FarmFresh',
+      weight: '500 g',
+      price: 220,
+      imageUrl: '/uploads/paneer.png',
+    },
+    {
+      _id: '65a000000000000000000003',
+      productCategory: 'cow_product',
+      productId: 'FSP-33333',
+      productName: 'Fresh Paneer',
+      productBrand: 'DairyCo',
+      weight: '1 kg',
+      price: 400,
+      imageUrl: '/uploads/paneer2.png',
+    },
+  ];
+  const medicinesStore = [
+    {
+      _id: '65b000000000000000000001',
+      medicineId: 'MED-12345',
+      medicineName: 'Paracetamol',
+      brandName: 'VetCure',
+      orderNumber: 'ORD-12345',
+      cost: 50,
+    },
+  ];
+
+  let deleteCalls = 0;
+
+  const mockBackend = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+    });
+    req.on('end', () => {
+      const json = body ? JSON.parse(body) : {};
+      res.setHeader('Content-Type', 'application/json');
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/uploads/from-url') {
+        res.writeHead(201);
+        res.end(
+          JSON.stringify({
+            status: 'ok',
+            data: {
+              filename: 'remote-ghee.png',
+              imageUrl: '/uploads/remote-ghee.png',
+              storageProvider: 'local',
+              storagePublicId: 'remote-ghee.png',
+              mimetype: 'image/png',
+              size: 68,
+              width: 1,
+              height: 1,
+              compressed: false,
+              ...(json.returnPreviewBase64
+                ? { previewBase64: TINY_PNG_BASE64, previewMimeType: 'image/png' }
+                : {}),
+            },
+          })
+        );
+        return;
+      }
+
+      if (req.method === 'POST' && reqUrl.pathname === '/api/products') {
+        const existing = json.idempotencyKey
+          ? productsStore.find((p) => p.idempotencyKey === json.idempotencyKey)
+          : undefined;
+        if (existing) {
+          res.writeHead(200);
+          res.end(
+            JSON.stringify({
+              status: 'ok',
+              idempotentReplay: true,
+              verifiedPersisted: true,
+              data: existing,
+            })
+          );
+          return;
+        }
+        const created = {
+          _id: `65a00000000000000000000${productsStore.length + 1}`,
+          productCategory: json.productCategory || 'milk_product',
+          productId: `MPD-${productsStore.length + 1}`,
+          productName: json.productName || '',
+          productBrand: json.productBrand || '',
+          weight: json.weight || '',
+          price: json.price ?? null,
+          imageUrl: json.imageUrl || '',
+          idempotencyKey: json.idempotencyKey,
+        };
+        productsStore.push(created);
+        res.writeHead(201);
+        res.end(
+          JSON.stringify({
+            status: 'ok',
+            idempotentReplay: false,
+            verifiedPersisted: true,
+            data: created,
+          })
+        );
+        return;
+      }
+
+      if (req.method === 'GET' && reqUrl.pathname.startsWith('/api/products/find-by-id/')) {
+        const id = decodeURIComponent(reqUrl.pathname.split('/').pop() || '');
+        const match = productsStore.find((p) => p.productId === id || p._id === id);
+        if (!match) {
+          res.writeHead(404);
+          res.end(JSON.stringify({ status: 'error', message: `Product '${id}' not found` }));
+          return;
+        }
+        res.writeHead(200);
+        res.end(JSON.stringify({ status: 'ok', count: 1, data: match, matches: [match] }));
+        return;
+      }
+
+      if (req.method === 'GET' && reqUrl.pathname === '/api/products/find-by-name') {
+        const q = (reqUrl.searchParams.get('name') || '').trim().toLowerCase();
+        const exactMatches = productsStore.filter((p) => p.productName.toLowerCase() === q);
+        const partialMatches = productsStore.filter(
+          (p) => p.productName.toLowerCase().includes(q) && p.productName.toLowerCase() !== q
+        );
+        res.writeHead(200);
+        res.end(
+          JSON.stringify({
+            status: 'ok',
+            query: q,
+            exactCount: exactMatches.length,
+            partialCount: partialMatches.length,
+            exactMatches,
+            partialMatches,
+            matches: [...exactMatches, ...partialMatches],
+          })
+        );
+        return;
+      }
+
+      if (req.method === 'DELETE' && reqUrl.pathname.startsWith('/api/products/')) {
+        deleteCalls += 1;
+        const id = decodeURIComponent(reqUrl.pathname.split('/').pop() || '');
+        const idx = productsStore.findIndex((p) => p.productId === id || p._id === id);
+        if (idx === -1 || json.confirm !== true) {
+          res.writeHead(idx === -1 ? 404 : 400);
+          res.end(JSON.stringify({ status: 'error', message: 'Cannot delete' }));
+          return;
+        }
+        const [removed] = productsStore.splice(idx, 1);
+        res.writeHead(200);
+        res.end(JSON.stringify({ status: 'ok', deleted: true, verifiedDeleted: true, data: removed }));
+        return;
+      }
+
+      if (req.method === 'GET' && reqUrl.pathname.startsWith('/api/medicines/find-by-id/')) {
+        const id = decodeURIComponent(reqUrl.pathname.split('/').pop() || '');
+        const match = medicinesStore.find((m) => m.medicineId === id || m._id === id);
+        if (!match) {
+          res.writeHead(404);
+          res.end(JSON.stringify({ status: 'error', message: `Medicine '${id}' not found` }));
+          return;
+        }
+        res.writeHead(200);
+        res.end(JSON.stringify({ status: 'ok', data: match }));
+        return;
+      }
+
+      if (req.method === 'DELETE' && reqUrl.pathname.startsWith('/api/medicines/')) {
+        deleteCalls += 1;
+        const id = decodeURIComponent(reqUrl.pathname.split('/').pop() || '');
+        const idx = medicinesStore.findIndex((m) => m.medicineId === id || m._id === id);
+        const [removed] = medicinesStore.splice(idx, 1);
+        res.writeHead(200);
+        res.end(JSON.stringify({ status: 'ok', deleted: true, verifiedDeleted: true, data: removed }));
+        return;
+      }
+
+      res.writeHead(404);
+      res.end(JSON.stringify({ status: 'error', message: 'Unhandled mock route' }));
+    });
+  });
+
+  await new Promise<void>((resolve) => mockBackend.listen(0, '127.0.0.1', () => resolve()));
+  const backendAddr = mockBackend.address();
+  assert.ok(backendAddr && typeof backendAddr === 'object');
+
+  const client = new BackendClient(`http://127.0.0.1:${backendAddr.port}/api`);
+  const mcpServer = createMcpApp(client).listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => mcpServer.once('listening', () => resolve()));
+
+  try {
+    const mcpAddr = mcpServer.address();
+    assert.ok(mcpAddr && typeof mcpAddr === 'object');
+    const mcpUrl = `http://127.0.0.1:${mcpAddr.port}/mcp`;
+
+    // 1. inspect_image_url returns both MCP image block & storedImageRef
+    const inspectRes = await postMcpJsonRpc(mcpUrl, {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'inspect_image_url',
+        arguments: { imageUrl: 'https://cdn.example.com/product.png' },
+      },
+    });
+    assert.equal(inspectRes.status, 200);
+    const contentBlocks = inspectRes.body?.result?.content || [];
+    assert.ok(contentBlocks.some((c: any) => c.type === 'image' && c.mimeType === 'image/png'));
+    const inspectText = JSON.parse(contentBlocks.find((c: any) => c.type === 'text').text);
+    assert.equal(inspectText.storedImageRef.imageUrl, '/uploads/remote-ghee.png');
+
+    // 2. create_product_with_image using external sourceImageUrl + idempotencyKey
+    const createRes = await postMcpJsonRpc(mcpUrl, {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: {
+        name: 'create_product_with_image',
+        arguments: {
+          productName: 'Cow Butter',
+          productCategory: 'milk_product',
+          price: 500,
+          sourceImageUrl: 'https://cdn.example.com/butter.png',
+          idempotencyKey: 'butter-idem-1',
+        },
+      },
+    });
+    assert.equal(createRes.status, 200);
+    const createdData = JSON.parse(createRes.body?.result?.content?.[0]?.text || '{}');
+    assert.equal(createdData.verifiedPersisted, true);
+    assert.equal(createdData.imageTransferred, true);
+    assert.equal(createdData.data.imageUrl, '/uploads/remote-ghee.png');
+
+    // Retry with same idempotencyKey -> idempotentReplay
+    const retryRes = await postMcpJsonRpc(mcpUrl, {
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: {
+        name: 'create_product_with_image',
+        arguments: {
+          productName: 'Cow Butter',
+          productCategory: 'milk_product',
+          price: 500,
+          idempotencyKey: 'butter-idem-1',
+        },
+      },
+    });
+    const retryData = JSON.parse(retryRes.body?.result?.content?.[0]?.text || '{}');
+    assert.equal(retryData.idempotentReplay, true);
+
+    // 3. delete_product without confirmation -> refuses to delete
+    const unconfirmedDel = await postMcpJsonRpc(mcpUrl, {
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: {
+        name: 'delete_product',
+        arguments: { name: 'A2 Ghee', confirm: false },
+      },
+    });
+    const unconfirmedPayload = JSON.parse(unconfirmedDel.body?.result?.content?.[0]?.text || '{}');
+    assert.equal(unconfirmedPayload.deleted, false);
+    assert.equal(unconfirmedPayload.confirmationRequired, true);
+
+    // 4. delete_product with ambiguous multiple matches ("Fresh Paneer") -> requires selection
+    const ambiguousDel = await postMcpJsonRpc(mcpUrl, {
+      jsonrpc: '2.0',
+      id: 5,
+      method: 'tools/call',
+      params: {
+        name: 'delete_product',
+        arguments: { name: 'Fresh Paneer', confirm: true },
+      },
+    });
+    const ambiguousPayload = JSON.parse(ambiguousDel.body?.result?.content?.[0]?.text || '{}');
+    assert.equal(ambiguousPayload.deleted, false);
+    assert.equal(ambiguousPayload.requiresSelection, true);
+    assert.equal(deleteCalls, 0);
+
+    // 5. delete_product with partial name ("Ghee") -> does NOT delete partial match
+    const partialDel = await postMcpJsonRpc(mcpUrl, {
+      jsonrpc: '2.0',
+      id: 6,
+      method: 'tools/call',
+      params: {
+        name: 'delete_product',
+        arguments: { name: 'Ghee', confirm: true },
+      },
+    });
+    const partialPayload = JSON.parse(partialDel.body?.result?.content?.[0]?.text || '{}');
+    assert.equal(partialPayload.deleted, false);
+    assert.equal(partialPayload.exactMatchFound, false);
+    assert.equal(deleteCalls, 0);
+
+    // 6. Confirmed delete_product by exact ID + delete_medicine by ID
+    const delProdOk = await postMcpJsonRpc(mcpUrl, {
+      jsonrpc: '2.0',
+      id: 7,
+      method: 'tools/call',
+      params: {
+        name: 'delete_product',
+        arguments: { id: 'MPD-11111', confirm: true },
+      },
+    });
+    assert.equal(JSON.parse(delProdOk.body?.result?.content?.[0]?.text || '{}').verifiedDeleted, true);
+
+    const delMedOk = await postMcpJsonRpc(mcpUrl, {
+      jsonrpc: '2.0',
+      id: 8,
+      method: 'tools/call',
+      params: {
+        name: 'delete_medicine',
+        arguments: { id: 'MED-12345', confirm: true },
+      },
+    });
+    assert.equal(JSON.parse(delMedOk.body?.result?.content?.[0]?.text || '{}').verifiedDeleted, true);
+    assert.equal(deleteCalls, 2);
+  } finally {
+    await new Promise<void>((resolve) => mcpServer.close(() => resolve()));
+    await new Promise<void>((resolve) => mockBackend.close(() => resolve()));
   }
 });

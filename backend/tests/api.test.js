@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import mongoose from 'mongoose';
+import app from '../src/app.js';
 import {
   Farmer,
   Animal,
@@ -12,16 +14,29 @@ import {
 } from '../src/models/index.js';
 import { computeDashboardStats, getDashboardStats } from '../src/controllers/dashboardController.js';
 import {
-  listMilkProducts,
-  getMilkProductById,
-  updateMilkProduct,
-} from '../src/controllers/milkProductController.js';
-import { listMedicines, getMedicineById, updateMedicine } from '../src/controllers/medicineController.js';
+  listMedicines,
+  findMedicineById,
+  findMedicineByName,
+  getMedicineById,
+  updateMedicine,
+  deleteMedicine,
+} from '../src/controllers/medicineController.js';
 import {
   listFeedProducts,
   getFeedProductById,
   updateFeedProduct,
 } from '../src/controllers/feedProductController.js';
+import {
+  listMilkProducts,
+  getMilkProductById,
+  updateMilkProduct,
+} from '../src/controllers/milkProductController.js';
+import {
+  createProduct,
+  findProductById,
+  findProductByName,
+  deleteProduct,
+} from '../src/controllers/productController.js';
 import {
   createPendingUpdate,
   updatePendingUpdate,
@@ -31,7 +46,13 @@ import {
 import {
   detectImageMimeFromBuffer,
   persistUploadedImage,
+  validateAndProcessImage,
 } from '../src/services/imageStorageService.js';
+import {
+  fetchRemoteImageSecurely,
+  isPublicIp,
+  validateRemoteImageUrlSyntax,
+} from '../src/services/remoteImageService.js';
 import {
   generateFiveDigitId,
   generateUniqueFiveDigitId,
@@ -719,4 +740,317 @@ test('createPendingUpdate, approvePendingUpdate, listMilkProducts, and updateMil
     notFoundErr = err;
   });
   assert.equal(notFoundErr.statusCode, 404);
+});
+
+test('validateAndProcessImage compresses oversized JPEG, verifies magic bytes, and rejects corrupted images', async () => {
+  const { default: sharp } = await import('sharp');
+
+  const bigJpeg = await sharp({
+    create: {
+      width: 2200,
+      height: 1400,
+      channels: 3,
+      background: { r: 22, g: 163, b: 74 },
+    },
+  })
+    .jpeg({ quality: 95 })
+    .toBuffer();
+
+  const processed = await validateAndProcessImage(bigJpeg, 'image/jpeg');
+  assert.equal(processed.mimetype, 'image/jpeg');
+  assert.ok(processed.width <= 1600);
+  assert.ok(processed.height <= 1600);
+
+  await assert.rejects(
+    () => validateAndProcessImage(Buffer.from([0xff, 0xd8, 0xff, 0x00, 0x11, 0x22]), 'image/jpeg'),
+    /Invalid or corrupted image file/
+  );
+
+  await assert.rejects(
+    () => validateAndProcessImage(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>'), 'image/jpeg'),
+    /Only JPEG, PNG, WebP, or GIF images are allowed/
+  );
+});
+
+test('remoteImageService enforces SSRF protection on private IPs, localhost, and redirects', async () => {
+  assert.equal(isPublicIp('8.8.8.8'), true);
+  assert.equal(isPublicIp('127.0.0.1'), false);
+  assert.equal(isPublicIp('10.0.0.5'), false);
+  assert.equal(isPublicIp('169.254.169.254'), false);
+  assert.equal(isPublicIp('192.168.1.1'), false);
+  assert.equal(isPublicIp('::1'), false);
+  assert.equal(isPublicIp('::ffff:127.0.0.1'), false);
+
+  for (const blockedUrl of [
+    'http://127.0.0.1/test.jpg',
+    'http://localhost:5000/test.jpg',
+    'http://169.254.169.254/latest/meta-data',
+    'file:///etc/passwd',
+    'https://user:pass@example.com/a.jpg',
+  ]) {
+    assert.throws(() => validateRemoteImageUrlSyntax(blockedUrl));
+  }
+
+  // Block DNS resolving to private IP
+  await assert.rejects(
+    () =>
+      fetchRemoteImageSecurely('https://evil.example.com/pic.png', {
+        lookupFn: async () => [{ address: '10.20.30.40', family: 4 }],
+      }),
+    /private or non-public IP/
+  );
+
+  // Block redirect destination pointing to loopback
+  await assert.rejects(
+    () =>
+      fetchRemoteImageSecurely('https://good.example.com/pic.png', {
+        lookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
+        transportFn: async () => ({ redirectLocation: 'http://127.0.0.1/internal.png', statusCode: 302 }),
+      }),
+    /Blocked host|private/i
+  );
+
+  // Succeed for valid public DNS + valid PNG bytes
+  const pngBuffer = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64'
+  );
+  const fetched = await fetchRemoteImageSecurely('https://cdn.example.com/a2-ghee.png', {
+    lookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
+    transportFn: async () => ({
+      buffer: pngBuffer,
+      contentType: 'image/png',
+      finalUrl: 'https://cdn.example.com/a2-ghee.png',
+    }),
+  });
+  assert.equal(fetched.contentType, 'image/png');
+  assert.equal(fetched.buffer.length, pngBuffer.length);
+});
+
+test('createProduct supports idempotencyKey replay and DB read-back verification', async (t) => {
+  mockConnectedDb(t);
+
+  const savedDocs = [];
+  t.mock.method(MilkProduct, 'findOne', (filter) => ({
+    lean: async () => {
+      if (filter.idempotencyKey) {
+        return savedDocs.find((d) => d.idempotencyKey === filter.idempotencyKey) || null;
+      }
+      return savedDocs.find((d) => d.productId === filter.productId) || null;
+    },
+  }));
+  t.mock.method(MilkProduct, 'create', async (doc) => {
+    const full = { _id: new mongoose.Types.ObjectId(), ...doc };
+    savedDocs.push(full);
+    return full;
+  });
+
+  const reqBody = {
+    productCategory: 'milk_product',
+    productName: 'A2 Ghee',
+    productBrand: 'ABC',
+    weight: '1 litre',
+    price: 650,
+    imageUrl: '/uploads/a2-ghee.png',
+    idempotencyKey: 'idem-a2-ghee-1',
+  };
+
+  const res1 = createMockRes();
+  await createProduct({ body: reqBody }, res1, (err) => {
+    throw err;
+  });
+  assert.equal(res1.statusCode, 201);
+  assert.equal(res1.body.verifiedPersisted, true);
+  assert.equal(res1.body.idempotentReplay, false);
+  assert.equal(res1.body.data.productName, 'A2 Ghee');
+  assert.equal(res1.body.data.productBrand, 'ABC');
+  assert.equal(res1.body.data.weight, '1 litre');
+  assert.equal(res1.body.data.price, 650);
+
+  // Retry with identical idempotencyKey -> returns existing record without creating a duplicate
+  const res2 = createMockRes();
+  await createProduct({ body: reqBody }, res2, (err) => {
+    throw err;
+  });
+  assert.equal(res2.statusCode, 200);
+  assert.equal(res2.body.idempotentReplay, true);
+  assert.equal(savedDocs.length, 1);
+});
+
+test('findProductById, findProductByName, and deleteProduct enforce confirmation and verification', async (t) => {
+  mockConnectedDb(t);
+
+  const gheeObjId = new mongoose.Types.ObjectId();
+  const sampleGhee = {
+    _id: gheeObjId,
+    productId: 'MPD-12345',
+    productName: 'A2 Ghee',
+    productBrand: 'ABC',
+    price: 650,
+    imageUrl: '',
+  };
+
+  t.mock.method(MilkProduct, 'findOne', () => ({ lean: async () => sampleGhee }));
+  t.mock.method(FeedAndSupplement, 'findOne', () => ({ lean: async () => null }));
+
+  const byIdRes = createMockRes();
+  await findProductById({ params: { id: 'MPD-12345' }, query: {} }, byIdRes, (err) => {
+    throw err;
+  });
+  assert.equal(byIdRes.statusCode, 200);
+  assert.equal(byIdRes.body.data.productName, 'A2 Ghee');
+
+  t.mock.method(MilkProduct, 'find', () => ({
+    sort: () => ({ lean: async () => [sampleGhee] }),
+  }));
+  t.mock.method(FeedAndSupplement, 'find', () => ({
+    sort: () => ({ lean: async () => [] }),
+  }));
+  const byNameRes = createMockRes();
+  await findProductByName({ query: { name: 'A2 Ghee' } }, byNameRes, (err) => {
+    throw err;
+  });
+  assert.equal(byNameRes.statusCode, 200);
+  assert.equal(byNameRes.body.exactCount, 1);
+
+  // Without confirm: true -> must reject with 400
+  let noConfirmErr = null;
+  await deleteProduct(
+    { params: { id: 'MPD-12345' }, body: { confirm: false }, query: {} },
+    createMockRes(),
+    (err) => {
+      noConfirmErr = err;
+    }
+  );
+  assert.equal(noConfirmErr.statusCode, 400);
+
+  // Confirmed deletion -> deletes and verifies removal
+  let deleted = false;
+  t.mock.method(MilkProduct, 'deleteOne', async () => {
+    deleted = true;
+    return { deletedCount: 1 };
+  });
+  t.mock.method(MilkProduct, 'exists', async () => (deleted ? null : { _id: gheeObjId }));
+
+  const delRes = createMockRes();
+  await deleteProduct(
+    { params: { id: 'MPD-12345' }, body: { confirm: true }, query: {} },
+    delRes,
+    (err) => {
+      throw err;
+    }
+  );
+  assert.equal(delRes.statusCode, 200);
+  assert.equal(delRes.body.deleted, true);
+  assert.equal(delRes.body.verifiedDeleted, true);
+});
+
+test('findMedicineById, findMedicineByName, and deleteMedicine check TreatmentRecord integrity and confirm flag', async (t) => {
+  mockConnectedDb(t);
+
+  const medObjId = new mongoose.Types.ObjectId();
+  const sampleMed = {
+    _id: medObjId,
+    medicineId: 'MED-99999',
+    medicineName: 'Paracetamol',
+    brandName: 'VetCure',
+    orderNumber: 'ORD-99999',
+    cost: 45,
+    imageUrl: '',
+  };
+
+  t.mock.method(Medicine, 'findOne', () => ({ lean: async () => sampleMed }));
+  const findRes = createMockRes();
+  await findMedicineById({ params: { id: String(medObjId) } }, findRes, (err) => {
+    throw err;
+  });
+  assert.equal(findRes.statusCode, 200);
+  assert.equal(findRes.body.data.medicineName, 'Paracetamol');
+
+  t.mock.method(Medicine, 'find', () => ({
+    sort: () => ({ lean: async () => [sampleMed] }),
+  }));
+  const nameRes = createMockRes();
+  await findMedicineByName({ query: { name: 'Paracetamol' } }, nameRes, (err) => {
+    throw err;
+  });
+  assert.equal(nameRes.statusCode, 200);
+  assert.equal(nameRes.body.exactCount, 1);
+
+  // Referenced by TreatmentRecord -> block deletion with 409 Conflict
+  t.mock.method(TreatmentRecord, 'countDocuments', async () => 2);
+  let integrityErr = null;
+  await deleteMedicine(
+    { params: { medicineId: 'MED-99999' }, body: { confirm: true }, query: {} },
+    createMockRes(),
+    (err) => {
+      integrityErr = err;
+    }
+  );
+  assert.equal(integrityErr.statusCode, 409);
+
+  // Unreferenced + confirmed -> deletes and verifies removal
+  t.mock.method(TreatmentRecord, 'countDocuments', async () => 0);
+  let medDeleted = false;
+  t.mock.method(Medicine, 'deleteOne', async () => {
+    medDeleted = true;
+    return { deletedCount: 1 };
+  });
+  t.mock.method(Medicine, 'exists', async () => (medDeleted ? null : { _id: medObjId }));
+
+  const delMedRes = createMockRes();
+  await deleteMedicine(
+    { params: { medicineId: 'MED-99999' }, body: { confirm: true }, query: {} },
+    delMedRes,
+    (err) => {
+      throw err;
+    }
+  );
+  assert.equal(delMedRes.statusCode, 200);
+  assert.equal(delMedRes.body.deleted, true);
+  assert.equal(delMedRes.body.verifiedDeleted, true);
+});
+
+test('Express CORS middleware allows http://localhost:5174 and handles OPTIONS preflight requests', async (t) => {
+  mockConnectedDb(t);
+  t.mock.method(Farmer, 'distinct', async () => []);
+  t.mock.method(TreatmentRecord, 'distinct', async () => []);
+  t.mock.method(Animal, 'distinct', async () => []);
+  t.mock.method(PendingUpdate, 'find', () => ({
+    sort: () => ({ lean: async () => [] }),
+  }));
+  t.mock.method(PendingUpdate, 'countDocuments', async () => 0);
+
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+  try {
+    const { port } = server.address();
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    const preflight = await fetch(`${baseUrl}/api/updates`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'http://localhost:5174',
+        'Access-Control-Request-Method': 'GET',
+        'Access-Control-Request-Headers': 'Content-Type',
+      },
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('access-control-allow-origin'), 'http://localhost:5174');
+    assert.equal(preflight.headers.get('access-control-allow-credentials'), 'true');
+    assert.match(preflight.headers.get('access-control-allow-methods') || '', /GET/);
+    assert.match(preflight.headers.get('access-control-allow-methods') || '', /DELETE/);
+
+    for (const path of ['/api/dashboard/stats', '/api/updates?status=pending']) {
+      const res = await fetch(`${baseUrl}${path}`, {
+        headers: { Origin: 'http://localhost:5174' },
+      });
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('access-control-allow-origin'), 'http://localhost:5174');
+      assert.equal(res.headers.get('access-control-allow-credentials'), 'true');
+    }
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

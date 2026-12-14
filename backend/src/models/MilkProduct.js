@@ -17,6 +17,24 @@ const milkProductSchema = new mongoose.Schema(
       maxlength: [200, 'Product name cannot exceed 200 characters'],
       default: '',
     },
+    productBrand: {
+      type: String,
+      trim: true,
+      maxlength: [150, 'Product brand cannot exceed 150 characters'],
+      default: '',
+    },
+    weight: {
+      type: String,
+      trim: true,
+      maxlength: [80, 'Quantity or weight cannot exceed 80 characters'],
+      default: '',
+    },
+    description: {
+      type: String,
+      trim: true,
+      maxlength: [500, 'Description cannot exceed 500 characters'],
+      default: '',
+    },
     manufacturingDate: {
       type: Date,
       default: null,
@@ -47,6 +65,11 @@ const milkProductSchema = new mongoose.Schema(
       _id: false,
       default: undefined,
     },
+    idempotencyKey: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
     createdAt: {
       type: Date,
       required: true,
@@ -60,6 +83,7 @@ const milkProductSchema = new mongoose.Schema(
 
 milkProductSchema.index({ productName: 1 });
 milkProductSchema.index({ createdAt: -1 });
+milkProductSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 
 const MilkProduct = mongoose.model('MilkProduct', milkProductSchema, 'milkproducts');
 

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { BackendClient, ImageStorageMeta } from '../services/backendClient.js';
 
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 
 const MIME_EXT: Record<string, string> = {
@@ -20,6 +20,10 @@ export const imageInputSchemaFields = {
     .string()
     .nullish()
     .describe('Optional data:image/...;base64,... URL of the original uploaded image.'),
+  sourceImageUrl: z
+    .string()
+    .nullish()
+    .describe('External http(s) image URL to download securely via backend SSRF protection and store permanently.'),
   imageMimeType: z
     .string()
     .nullish()
@@ -28,15 +32,26 @@ export const imageInputSchemaFields = {
   imageUrl: z
     .string()
     .nullish()
-    .describe('Optional already-hosted image URL (http/https or /uploads/...). Never pass a fake URL.'),
+    .describe(
+      'Already-stored backend image URL (/uploads/... or Cloudinary URL from inspect_image_url), or external http(s) image URL which will be securely fetched and stored.'
+    ),
+  imageStorage: z
+    .object({
+      provider: z.string().trim().optional(),
+      publicId: z.string().trim().optional(),
+    })
+    .nullish()
+    .describe('Optional storage reference returned by inspect_image_url or /api/uploads.'),
 };
 
 export interface ImageTransferInput {
   imageBase64?: string | null;
   imageDataUrl?: string | null;
+  sourceImageUrl?: string | null;
   imageMimeType?: string | null;
   imageFileName?: string | null;
   imageUrl?: string | null;
+  imageStorage?: { provider?: string; publicId?: string } | null;
 }
 
 export interface TransferredImageResult {
@@ -62,6 +77,13 @@ export function detectImageMime(buffer: Buffer): string | null {
     return 'image/webp';
   }
   return null;
+}
+
+function isStoredMilkDairyImageRef(url: string, storage?: ImageTransferInput['imageStorage']): boolean {
+  if (url.startsWith('/uploads/')) return true;
+  if (storage?.provider === 'cloudinary' && storage.publicId) return true;
+  if (/^https:\/\/res\.cloudinary\.com\//i.test(url)) return true;
+  return false;
 }
 
 export async function transferImageIfProvided(
@@ -90,7 +112,7 @@ export async function transferImageIfProvided(
       throw new Error('Provided image base64 content is empty or invalid');
     }
     if (buffer.length > MAX_IMAGE_BYTES) {
-      throw new Error('Image exceeds maximum allowed size of 5 MB');
+      throw new Error('Image exceeds maximum allowed size of 10 MB');
     }
 
     const detectedMime = detectImageMime(buffer);
@@ -118,16 +140,57 @@ export async function transferImageIfProvided(
     };
   }
 
+  const remoteSourceUrl = (input.sourceImageUrl || '').trim();
   const cleanUrl = (input.imageUrl || '').trim();
+
+  // If sourceImageUrl is explicitly supplied, OR imageUrl is an external URL not already stored in MilkDairy storage,
+  // download securely through the backend and save into configured persistent storage.
+  if (remoteSourceUrl) {
+    if (!/^https?:\/\//i.test(remoteSourceUrl)) {
+      throw new Error('sourceImageUrl must use http:// or https://');
+    }
+    const uploaded = await client.uploadImageFromUrl(remoteSourceUrl, false);
+    return {
+      imageUrl: uploaded.imageUrl,
+      imageStorage: {
+        provider: uploaded.storageProvider,
+        publicId: uploaded.storagePublicId,
+      },
+      imageTransferred: true,
+    };
+  }
+
   if (cleanUrl) {
     if (cleanUrl.startsWith('data:')) {
       throw new Error('Pass base64 data via imageBase64/imageDataUrl so it can be uploaded to persistent storage');
     }
-    if (!/^https?:\/\//i.test(cleanUrl) && !cleanUrl.startsWith('/uploads/')) {
+
+    if (isStoredMilkDairyImageRef(cleanUrl, input.imageStorage)) {
+      return {
+        imageUrl: cleanUrl,
+        ...(input.imageStorage?.provider && input.imageStorage?.publicId
+          ? {
+              imageStorage: {
+                provider: input.imageStorage.provider,
+                publicId: input.imageStorage.publicId,
+              },
+            }
+          : {}),
+        imageTransferred: true,
+      };
+    }
+
+    if (!/^https?:\/\//i.test(cleanUrl)) {
       throw new Error('imageUrl must be an http(s) URL or a valid /uploads/ path');
     }
+
+    const uploaded = await client.uploadImageFromUrl(cleanUrl, false);
     return {
-      imageUrl: cleanUrl,
+      imageUrl: uploaded.imageUrl,
+      imageStorage: {
+        provider: uploaded.storageProvider,
+        publicId: uploaded.storagePublicId,
+      },
       imageTransferred: true,
     };
   }

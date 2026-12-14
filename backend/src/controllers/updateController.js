@@ -72,6 +72,13 @@ function validateCategoryPayload(category, rawPayload = {}) {
 
   if (category === 'milk_product') {
     const productName = cleanStr(rawPayload.productName);
+    const productBrand = cleanStr(
+      rawPayload.productBrand !== undefined ? rawPayload.productBrand : rawPayload.brandName
+    );
+    const weight = cleanStr(
+      rawPayload.weight !== undefined ? rawPayload.weight : rawPayload.netQuantity
+    );
+    const description = cleanStr(rawPayload.description);
     const manufacturingDate = parseOptionalDateIso(
       rawPayload.manufacturingDate,
       'manufacturingDate',
@@ -91,7 +98,7 @@ function validateCategoryPayload(category, rawPayload = {}) {
       throw new AppError('Validation failed for milk product fields', 400, errors);
     }
 
-    return { productName, manufacturingDate, expiryDate, price };
+    return { productName, productBrand, weight, description, manufacturingDate, expiryDate, price };
   }
 
   if (category === 'farmer') {
@@ -278,6 +285,9 @@ async function persistApprovedRecord(pendingDoc, mergedPayload, imageUrl, imageS
     const created = await MilkProduct.create({
       productId: generatedId || generateEntityId('MPD'),
       productName: mergedPayload.productName || '',
+      productBrand: mergedPayload.productBrand || '',
+      weight: mergedPayload.weight || '',
+      description: mergedPayload.description || '',
       manufacturingDate: mergedPayload.manufacturingDate
         ? new Date(mergedPayload.manufacturingDate)
         : null,

@@ -6,6 +6,7 @@ import { farmerTools } from './farmerTools.js';
 import { animalTools } from './animalTools.js';
 import { medicineTools } from './medicineTools.js';
 import { feedProductTools } from './feedProductTools.js';
+import { productManagementTools } from './productManagementTools.js';
 
 export interface ToolModule {
   name: string;
@@ -20,6 +21,7 @@ const toolModules: ToolModule[] = [
   animalTools,
   medicineTools,
   feedProductTools,
+  productManagementTools,
 ];
 
 export function getRegisteredToolNames(): string[] {

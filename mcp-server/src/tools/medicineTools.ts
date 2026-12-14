@@ -1,13 +1,20 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import type { BackendClient } from '../services/backendClient.js';
+import type { BackendClient, MedicineRecord } from '../services/backendClient.js';
 import { imageInputSchemaFields, transferImageIfProvided } from '../services/imageTransfer.js';
 import type { ToolModule } from './index.js';
 import { toolError, toolSuccess } from './toolResponse.js';
 
 export const medicineTools: ToolModule = {
   name: 'medicines',
-  tools: ['create_medicine', 'list_medicines', 'update_medicine'],
+  tools: [
+    'create_medicine',
+    'list_medicines',
+    'update_medicine',
+    'find_medicine_by_id',
+    'find_medicine_by_name',
+    'delete_medicine',
+  ],
   register(server: McpServer, client: BackendClient) {
     server.registerTool(
       'create_medicine',
@@ -135,6 +142,125 @@ export const medicineTools: ToolModule = {
           });
         } catch (error) {
           return toolError('update medicine', error);
+        }
+      }
+    );
+
+    server.registerTool(
+      'find_medicine_by_id',
+      {
+        title: 'Find Medicine by ID',
+        description:
+          'Retrieve a MilkDairy medicine record by medicineId (e.g. MED-...), orderNumber (e.g. ORD-...), or 24-character MongoDB _id.',
+        inputSchema: {
+          id: z.string().trim().min(1, 'Medicine ID is required'),
+        },
+      },
+      async ({ id }) => {
+        try {
+          const result = await client.findMedicineById(id);
+          return toolSuccess(result);
+        } catch (error) {
+          return toolError('find medicine by ID', error);
+        }
+      }
+    );
+
+    server.registerTool(
+      'find_medicine_by_name',
+      {
+        title: 'Find Medicine by Name',
+        description:
+          'Search MilkDairy medicines by name, returning exactMatches and partialMatches with IDs and details so the user can confirm before deletion.',
+        inputSchema: {
+          name: z.string().trim().min(1, 'Medicine name is required'),
+        },
+      },
+      async ({ name }) => {
+        try {
+          const result = await client.findMedicineByName(name);
+          return toolSuccess(result);
+        } catch (error) {
+          return toolError('find medicine by name', error);
+        }
+      }
+    );
+
+    server.registerTool(
+      'delete_medicine',
+      {
+        title: 'Safely Delete Medicine (Confirmation Required)',
+        description:
+          'Delete a single MilkDairy medicine record by exact ID (medicineId, orderNumber, or MongoDB _id) or unambiguous exact medicineName. NEVER deletes without confirm: true, NEVER deletes partial matches, and blocks deletion if referenced in treatment records.',
+        inputSchema: {
+          id: z.string().trim().nullish().describe('Exact medicineId, orderNumber, or MongoDB _id'),
+          name: z
+            .string()
+            .trim()
+            .nullish()
+            .describe('Exact medicine name (used only if id is omitted; must match exactly one record)'),
+          confirm: z
+            .boolean()
+            .default(false)
+            .describe('Must be explicitly true AFTER the user confirms deleting the shown medicine'),
+        },
+      },
+      async ({ id, name, confirm }) => {
+        try {
+          const cleanId = id?.trim() || '';
+          const cleanName = name?.trim() || '';
+
+          if (!cleanId && !cleanName) {
+            return toolError('delete medicine', 'Provide either id or exact medicine name.');
+          }
+
+          let target: MedicineRecord | undefined;
+
+          if (cleanId) {
+            const lookup = await client.findMedicineById(cleanId);
+            target = lookup.data;
+          } else {
+            const search = await client.findMedicineByName(cleanName);
+            if (search.exactCount === 0) {
+              return toolSuccess({
+                deleted: false,
+                exactMatchFound: false,
+                message:
+                  search.partialCount > 0
+                    ? `No exact match for '${cleanName}'. Found ${search.partialCount} partial match(es) — ask the user to confirm an exact ID before deleting.`
+                    : `No medicine found matching '${cleanName}'.`,
+                partialMatches: search.partialMatches,
+              });
+            }
+            if (search.exactCount > 1) {
+              return toolSuccess({
+                deleted: false,
+                requiresSelection: true,
+                message: `Multiple (${search.exactCount}) medicines matched '${cleanName}'. Show these IDs and details to the user and ask them to select one.`,
+                matches: search.exactMatches,
+              });
+            }
+            target = search.exactMatches[0];
+          }
+
+          if (!target) {
+            return toolError('delete medicine', 'Target medicine record could not be resolved.');
+          }
+
+          if (confirm !== true) {
+            return toolSuccess({
+              deleted: false,
+              confirmationRequired: true,
+              message:
+                'Show these medicine details to the user and ask for explicit confirmation before calling delete_medicine again with confirm: true.',
+              targetRecord: target,
+            });
+          }
+
+          const deleted = await client.deleteMedicine(target.medicineId || cleanId, true);
+          return toolSuccess(deleted);
+        } catch (error) {
+          return toolError('delete medicine', error);
         }
       }
     );

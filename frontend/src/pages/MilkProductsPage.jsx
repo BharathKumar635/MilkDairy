@@ -145,6 +145,18 @@ export default function MilkProductsPage() {
                 <h3 className="entity-card-title">{product.productName || 'Unnamed Milk Product'}</h3>
 
                 <ul className="entity-card-meta-list">
+                  {product.productBrand && (
+                    <li className="entity-card-meta-item">
+                      <span className="entity-card-meta-label">Brand</span>
+                      <span className="entity-card-meta-value">{product.productBrand}</span>
+                    </li>
+                  )}
+                  {product.weight && (
+                    <li className="entity-card-meta-item">
+                      <span className="entity-card-meta-label">Quantity / Weight</span>
+                      <span className="entity-card-meta-value">{product.weight}</span>
+                    </li>
+                  )}
                   <li className="entity-card-meta-item">
                     <span className="entity-card-meta-label">Manufacturing Date (MFD)</span>
                     <span className="entity-card-meta-value">

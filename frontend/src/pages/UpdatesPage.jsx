@@ -22,6 +22,8 @@ const CATEGORY_LABELS = {
 const CATEGORY_FIELDS = {
   milk_product: [
     { key: 'productName', label: 'Product Name', type: 'text', required: false, highlightMissing: true },
+    { key: 'productBrand', label: 'Brand', type: 'text', required: false, highlightMissing: false },
+    { key: 'weight', label: 'Quantity / Weight', type: 'text', required: false, highlightMissing: false },
     { key: 'manufacturingDate', label: 'Manufacturing Date (MFD)', type: 'date', required: false, highlightMissing: true },
     { key: 'expiryDate', label: 'Expiry Date (EXP)', type: 'date', required: false, highlightMissing: true },
     { key: 'price', label: 'Price', type: 'number', required: false, highlightMissing: true },

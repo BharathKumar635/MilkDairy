@@ -126,28 +126,12 @@ export default function FeedProductsPage() {
                     <span className="entity-card-meta-value">{product.weight || '—'}</span>
                   </li>
                   <li className="entity-card-meta-item">
-                    <span className="entity-card-meta-label">Number of KGs</span>
-                    <span className="entity-card-meta-value">
-                      {product.numberOfKgs !== null && product.numberOfKgs !== undefined
-                        ? `${product.numberOfKgs} kg`
-                        : '—'}
-                    </span>
-                  </li>
-                  <li className="entity-card-meta-item">
                     <span className="entity-card-meta-label">Manufacturing Date (MFD)</span>
                     <span className="entity-card-meta-value">{formatDate(product.manufacturingDate)}</span>
                   </li>
                   <li className="entity-card-meta-item">
                     <span className="entity-card-meta-label">Expiry Date (EXP)</span>
                     <span className="entity-card-meta-value">{formatDate(product.expiryDate)}</span>
-                  </li>
-                  <li className="entity-card-meta-item">
-                    <span className="entity-card-meta-label">Number of Cages</span>
-                    <span className="entity-card-meta-value">
-                      {product.numberOfCages !== null && product.numberOfCages !== undefined
-                        ? product.numberOfCages
-                        : '—'}
-                    </span>
                   </li>
                 </ul>
               </div>

@@ -1,13 +1,149 @@
-import { FeedAndSupplement } from '../models/index.js';
+import { FeedAndSupplement, Medicine, MilkProduct, PendingUpdate } from '../models/index.js';
 import { AppError } from '../middleware/errorHandler.js';
-import { assertDatabaseConnected, escapeRegex } from '../utils/controllerHelpers.js';
+import {
+  assertDatabaseConnected,
+  assertDeleteConfirmed,
+  buildIdFilter,
+  cleanStr,
+  cleanupUnreferencedLocalImage,
+  escapeRegex,
+  parseOptionalDateField,
+  parseOptionalNumberField,
+  resolveImageFieldsFromBody,
+} from '../utils/controllerHelpers.js';
+import { generateEntityId } from '../utils/idGenerator.js';
 
-const PRODUCT_FIELDS =
-  'productId productName productBrand numberOfCages numberOfKgs price weight manufacturingDate expiryDate productType description imageUrl imageStorage createdAt';
+export const PRODUCT_FIELDS =
+  '_id productId productName productBrand numberOfCages numberOfKgs price weight manufacturingDate expiryDate productType description imageUrl imageStorage idempotencyKey createdAt';
 
-function cleanStr(val) {
-  if (val === null || val === undefined) return '';
-  return typeof val === 'string' ? val.trim() : String(val).trim();
+export async function createFeedProductRecord(body = {}) {
+  const errors = [];
+  const productName = cleanStr(body.productName);
+  const rawBrand = body.productBrand !== undefined ? body.productBrand : body.brandName;
+  const productBrand = cleanStr(rawBrand);
+  const weight = cleanStr(body.weight !== undefined ? body.weight : body.netQuantity);
+  const description = cleanStr(body.description);
+  const idempotencyKey = cleanStr(body.idempotencyKey) || undefined;
+
+  const productType = cleanStr(body.productType);
+  if (productType && !['Feed', 'Supplement'].includes(productType)) {
+    errors.push({ field: 'productType', message: 'Product type must be Feed or Supplement' });
+  }
+
+  const rawPrice = body.price !== undefined ? body.price : body.cost;
+  const price = parseOptionalNumberField(rawPrice, 'price', 'Product price', errors);
+  const numberOfKgs = parseOptionalNumberField(
+    body.numberOfKgs,
+    'numberOfKgs',
+    'Number of KGs',
+    errors
+  );
+  const numberOfCages = parseOptionalNumberField(
+    body.numberOfCages,
+    'numberOfCages',
+    'Number of Cages',
+    errors
+  );
+  const manufacturingDate = parseOptionalDateField(
+    body.manufacturingDate,
+    'manufacturingDate',
+    'Manufacturing date',
+    errors
+  );
+  const expiryDate = parseOptionalDateField(
+    body.expiryDate,
+    'expiryDate',
+    'Expiry date',
+    errors
+  );
+
+  if (errors.length > 0) {
+    throw new AppError('Validation failed for cow product creation', 400, errors);
+  }
+
+  if (idempotencyKey) {
+    const existing = await FeedAndSupplement.findOne(
+      { idempotencyKey },
+      PRODUCT_FIELDS
+    ).lean();
+    if (existing) {
+      return {
+        record: existing,
+        idempotentReplay: true,
+        verifiedPersisted: true,
+      };
+    }
+  }
+
+  const { imageUrl, imageStorage } = await resolveImageFieldsFromBody(body);
+
+  let created;
+  try {
+    created = await FeedAndSupplement.create({
+      productId: generateEntityId('FSP'),
+      productName,
+      productBrand,
+      numberOfKgs: numberOfKgs ?? null,
+      numberOfCages: numberOfCages ?? null,
+      price: price ?? null,
+      weight,
+      manufacturingDate: manufacturingDate ?? null,
+      expiryDate: expiryDate ?? null,
+      productType,
+      description,
+      imageUrl,
+      ...(imageStorage ? { imageStorage } : {}),
+      ...(idempotencyKey ? { idempotencyKey } : {}),
+    });
+  } catch (err) {
+    if (err?.code === 11000 && idempotencyKey) {
+      const existing = await FeedAndSupplement.findOne(
+        { idempotencyKey },
+        PRODUCT_FIELDS
+      ).lean();
+      if (existing) {
+        return {
+          record: existing,
+          idempotentReplay: true,
+          verifiedPersisted: true,
+        };
+      }
+    }
+    throw err;
+  }
+
+  const verified = await FeedAndSupplement.findOne(
+    { productId: created.productId },
+    PRODUCT_FIELDS
+  ).lean();
+
+  if (!verified) {
+    throw new AppError('Cow product verification failed after save', 500);
+  }
+
+  return {
+    record: verified,
+    idempotentReplay: false,
+    verifiedPersisted: true,
+  };
+}
+
+export async function createFeedProduct(req, res, next) {
+  try {
+    assertDatabaseConnected();
+    const result = await createFeedProductRecord(req.body || {});
+    res.status(result.idempotentReplay ? 200 : 201).json({
+      status: 'ok',
+      message: result.idempotentReplay
+        ? 'Existing cow product returned (idempotent replay)'
+        : 'Cow product created and verified successfully',
+      idempotentReplay: result.idempotentReplay,
+      verifiedPersisted: result.verifiedPersisted,
+      data: result.record,
+    });
+  } catch (error) {
+    next(error);
+  }
 }
 
 export async function listFeedProducts(req, res, next) {
@@ -44,10 +180,13 @@ export async function getFeedProductById(req, res, next) {
   try {
     assertDatabaseConnected();
 
-    const productId = cleanStr(req.params.productId);
-    const product = await FeedAndSupplement.findOne({ productId }, PRODUCT_FIELDS).lean();
+    const rawId = cleanStr(req.params.productId);
+    const product = await FeedAndSupplement.findOne(
+      buildIdFilter('productId', rawId),
+      PRODUCT_FIELDS
+    ).lean();
     if (!product) {
-      throw new AppError(`Feed/Product with ID '${productId}' not found`, 404);
+      throw new AppError(`Cow product with ID '${rawId}' not found`, 404);
     }
 
     res.status(200).json({
@@ -63,7 +202,7 @@ export async function updateFeedProduct(req, res, next) {
   try {
     assertDatabaseConnected();
 
-    const productId = cleanStr(req.params.productId);
+    const rawId = cleanStr(req.params.productId);
     const body = req.body || {};
     const updates = {};
     const errors = [];
@@ -73,7 +212,8 @@ export async function updateFeedProduct(req, res, next) {
     const rawBrand = body.productBrand !== undefined ? body.productBrand : body.brandName;
     if (rawBrand !== undefined) updates.productBrand = cleanStr(rawBrand);
 
-    if (body.weight !== undefined) updates.weight = cleanStr(body.weight);
+    const rawWeight = body.weight !== undefined ? body.weight : body.netQuantity;
+    if (rawWeight !== undefined) updates.weight = cleanStr(rawWeight);
     if (body.description !== undefined) updates.description = cleanStr(body.description);
 
     if (body.productType !== undefined) {
@@ -85,62 +225,41 @@ export async function updateFeedProduct(req, res, next) {
       }
     }
 
-    for (const [field, label] of [
-      ['price', 'Product price'],
-      ['numberOfKgs', 'Number of KGs'],
-      ['numberOfCages', 'Number of Cages'],
-    ]) {
-      const rawVal = field === 'price' && body.price === undefined ? body.cost : body[field];
-      if (rawVal !== undefined) {
-        if (rawVal === null || rawVal === '') {
-          updates[field] = null;
-        } else {
-          const num = Number(rawVal);
-          if (Number.isNaN(num) || !Number.isFinite(num) || num < 0) {
-            errors.push({ field, message: `${label} must be a non-negative number` });
-          } else {
-            updates[field] = num;
-          }
-        }
-      }
-    }
+    const rawPrice = body.price !== undefined ? body.price : body.cost;
+    const price = parseOptionalNumberField(rawPrice, 'price', 'Product price', errors);
+    if (price !== undefined) updates.price = price;
 
-    for (const [field, label] of [
-      ['manufacturingDate', 'Manufacturing date'],
-      ['expiryDate', 'Expiry date'],
-    ]) {
-      if (body[field] !== undefined) {
-        const raw = cleanStr(body[field]);
-        if (!raw) {
-          updates[field] = null;
-        } else {
-          const parsed = new Date(raw);
-          if (Number.isNaN(parsed.getTime())) {
-            errors.push({ field, message: `${label} must be a valid date` });
-          } else {
-            updates[field] = parsed;
-          }
-        }
-      }
-    }
+    const numberOfKgs = parseOptionalNumberField(
+      body.numberOfKgs,
+      'numberOfKgs',
+      'Number of KGs',
+      errors
+    );
+    if (numberOfKgs !== undefined) updates.numberOfKgs = numberOfKgs;
 
-    if (body.imageUrl !== undefined) {
-      const nextUrl = cleanStr(body.imageUrl);
-      if (nextUrl.startsWith('data:')) {
-        throw new AppError(
-          'Raw base64 data URLs cannot be stored directly; upload images via /api/uploads',
-          400
-        );
-      }
-      updates.imageUrl = nextUrl;
-      if (nextUrl === '') {
-        updates.imageStorage = null;
-      } else if (body.imageStorage && typeof body.imageStorage === 'object') {
-        updates.imageStorage = {
-          provider: cleanStr(body.imageStorage.provider),
-          publicId: cleanStr(body.imageStorage.publicId),
-        };
-      }
+    const numberOfCages = parseOptionalNumberField(
+      body.numberOfCages,
+      'numberOfCages',
+      'Number of Cages',
+      errors
+    );
+    if (numberOfCages !== undefined) updates.numberOfCages = numberOfCages;
+
+    const mfd = parseOptionalDateField(
+      body.manufacturingDate,
+      'manufacturingDate',
+      'Manufacturing date',
+      errors
+    );
+    if (mfd !== undefined) updates.manufacturingDate = mfd;
+
+    const exp = parseOptionalDateField(body.expiryDate, 'expiryDate', 'Expiry date', errors);
+    if (exp !== undefined) updates.expiryDate = exp;
+
+    if (body.imageUrl !== undefined || body.sourceImageUrl !== undefined) {
+      const resolved = await resolveImageFieldsFromBody(body);
+      updates.imageUrl = resolved.imageUrl;
+      updates.imageStorage = resolved.imageUrl === '' ? null : resolved.imageStorage;
     }
 
     if (errors.length > 0) {
@@ -152,19 +271,59 @@ export async function updateFeedProduct(req, res, next) {
     }
 
     const updated = await FeedAndSupplement.findOneAndUpdate(
-      { productId },
+      buildIdFilter('productId', rawId),
       { $set: updates },
       { new: true, runValidators: true, projection: PRODUCT_FIELDS }
     ).lean();
 
     if (!updated) {
-      throw new AppError(`Feed/Product with ID '${productId}' not found`, 404);
+      throw new AppError(`Cow product with ID '${rawId}' not found`, 404);
     }
 
     res.status(200).json({
       status: 'ok',
-      message: 'Product updated successfully',
+      message: 'Cow product updated successfully',
       data: updated,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function deleteFeedProduct(req, res, next) {
+  try {
+    assertDatabaseConnected();
+    assertDeleteConfirmed(req);
+
+    const rawId = cleanStr(req.params.productId);
+    const existing = await FeedAndSupplement.findOne(
+      buildIdFilter('productId', rawId),
+      PRODUCT_FIELDS
+    ).lean();
+
+    if (!existing) {
+      throw new AppError(`Cow product with ID '${rawId}' not found`, 404);
+    }
+
+    await FeedAndSupplement.deleteOne({ _id: existing._id });
+    const stillExists = await FeedAndSupplement.exists({ _id: existing._id });
+    if (stillExists) {
+      throw new AppError(`Failed to delete cow product '${rawId}'`, 500);
+    }
+
+    await cleanupUnreferencedLocalImage(existing.imageUrl, [
+      MilkProduct,
+      FeedAndSupplement,
+      Medicine,
+      PendingUpdate,
+    ]);
+
+    res.status(200).json({
+      status: 'ok',
+      message: `Cow product '${existing.productName || existing.productId}' deleted permanently`,
+      deleted: true,
+      verifiedDeleted: true,
+      data: existing,
     });
   } catch (error) {
     next(error);
